@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -77,7 +78,7 @@ func (m *Model) View() tea.View {
 	default:
 		// remaining states carry no textinput cursor to project
 	}
-	if m.choices != nil {
+	if m.choices != nil || m.ctx.Width < 50 || m.ctx.Height < 14 {
 		v.Cursor = nil
 	}
 	return v
@@ -126,7 +127,7 @@ func (m *Model) render() string {
 	m.settlePage()
 	w, h := m.ctx.Width, m.ctx.Height
 	if w < 50 || h < 14 {
-		return m.ctx.Theme.DimPad.Render(fmt.Sprintf("Resize terminal to at least 50 × 14.\nCurrent size: %d × %d. ", w, h) + components.RenderModalKeysRow(m.ctx.Theme, []components.KeyDesc{{Key: "ctrl+c", Desc: "quit"}}))
+		return m.ctx.Theme.DimPad.MaxWidth(max(1, w)).MaxHeight(max(1, h)).Render(fmt.Sprintf("Resize terminal to at least 50 × 14.\nCurrent size: %d × %d. ", w, h) + components.RenderModalKeysRow(m.ctx.Theme, []components.KeyDesc{{Key: "ctrl+c", Desc: "quit"}}))
 	}
 
 	// Shell takes the full screen — it owns a pty session, so the tree /
@@ -255,7 +256,7 @@ func (m *Model) renderBase(w, h int) string {
 		top.Health = components.ClusterHealth{}
 		inset := strings.Repeat(" ", components.HeaderMargin-1)
 		parts = append(parts,
-			components.PageHeader(t, w, m.headerInput()),
+			m.pageHeader.render(t, w, m.headerInput()),
 			inset+components.Topbar(t, w-2*len(inset), top)+inset)
 		used += components.HeaderRows + 1
 		if m.hasBanner() {
@@ -271,18 +272,21 @@ func (m *Model) renderBase(w, h int) string {
 			m.frameTopInset = 1
 			pageH--
 		}
-		page := strings.Split(m.renderPage(w-2, pageH), "\n")
-		edge := components.FrameEdge(t, "", w, true)
-		if edgeIsRule && len(page) > 0 {
-			edge = lipgloss.NewStyle().Foreground(t.P.Dim).Render("╭─") + ansi.Cut(page[0], 1, w-3) + lipgloss.NewStyle().Foreground(t.P.Dim).Render("─╮")
-			page = page[1:]
+		page := m.renderPage(w-2, pageH)
+		var edge string
+		if edgeIsRule {
+			var rule string
+			rule, page, _ = strings.Cut(page, "\n")
+			edge = lipgloss.NewStyle().Foreground(t.P.Dim).Render("╭─") + ansi.Cut(rule, 1, w-3) + lipgloss.NewStyle().Foreground(t.P.Dim).Render("─╮")
+		} else {
+			edge = components.FrameEdge(t, "", w, true)
 		}
 		if m.modalOpen() {
-			page = strings.Split(m.overlayModal(strings.Join(page, "\n"), w-2, len(page)), "\n")
+			page = m.overlayModal(page, w-2, 1+strings.Count(page, "\n"))
 		}
 		return textw.JoinVertical(lipgloss.Left, append(parts,
 			edge,
-			components.FrameSides(t, strings.Join(page, "\n")),
+			components.FrameSides(t, page),
 			components.FrameEdge(t, m.renderFooter(), w, false))...)
 	}
 	parts = append(parts, components.Topbar(m.ctx.Theme, w, top))
@@ -497,6 +501,27 @@ func (m *Model) renderBanner(w int) string {
 func (m *Model) fullHeader() bool {
 	return m.ctx.ActiveContext != "" && m.tree.Focus().Kind != k8s.KindContextList &&
 		m.ctx.Width >= components.MinHeaderWidth && m.ctx.Height >= components.MinHeaderHeight
+}
+
+// A cursor move usually leaves all eight header rows unchanged. Retain
+// just the last render, including its theme and the shortcuts for this row.
+type pageHeaderCache struct {
+	theme *theme.Theme
+	width int
+	input components.HeaderInput
+	frame string
+}
+
+func (c *pageHeaderCache) render(t *theme.Theme, w int, in components.HeaderInput) string {
+	prev := c.input
+	if c.theme == t && c.width == w && prev.Context == in.Context && prev.Cluster == in.Cluster &&
+		prev.User == in.User && prev.ServerVersion == in.ServerVersion && prev.AppVersion == in.AppVersion &&
+		prev.Health == in.Health && slices.Equal(prev.Keys, in.Keys) {
+		return c.frame
+	}
+	in.Keys = slices.Clone(in.Keys)
+	*c = pageHeaderCache{theme: t, width: w, input: in, frame: components.PageHeader(t, w, in)}
+	return c.frame
 }
 
 // headerInput gathers the full header: the cluster's identity from the
@@ -913,14 +938,20 @@ func (m *Model) renderInputDialog(title, namespace, label, input, help, validati
 	if write {
 		titleStyle, frame = t.Danger, t.ModalDanger
 	}
-	parts := []string{titleStyle.Width(w).Render(title), t.DimTxt.Width(w).Render(m.actionScope(namespace))}
+	scope := m.actionScope(namespace)
+	// Leave room for the label, field, feedback, two spacers, keys and frame.
+	if lipgloss.Height(titleStyle.Width(w).Render(title+"\n"+scope)) > m.ctx.Height-10 {
+		title = components.TruncMiddle(title, w, 12)
+		scope = compactScope(scope, w)
+	}
+	parts := []string{titleStyle.Width(w).Render(title), t.DimTxt.Width(w).Render(scope)}
 	if label != "" {
 		parts = append(parts, t.DimTxt.Width(w).Render(label))
 	}
 	m.modalInputRow = lipgloss.Height(strings.Join(parts, "\n")) + 1
 	feedback := t.Hint.Width(w).Render(help)
 	if validation != "" {
-		feedback = t.ErrLine.Width(w).Render(validation)
+		feedback = t.ErrLine.Width(w).Render(ansi.Truncate(validation, w, "…"))
 	}
 	parts = append(parts, "", input, feedback, "", components.RenderHintRow(t, []components.KeyDesc{
 		{Key: "↵", Desc: action, Write: write}, {Key: "esc", Desc: "cancel"},
@@ -945,24 +976,32 @@ func (m *Model) renderEditConfirmModal() string {
 			t.DimTxt.Render(" lines")
 		body = renderUnifiedDiff(t, m.edit.Orig, m.edit.Edited)
 	}
+	resourceStyle := lipgloss.NewStyle().Foreground(t.P.FG).Bold(true)
+	cluster := "cluster: " + m.ctx.ActiveContext
+	// Reserve the frame, action, summary, buttons and scroll hint before
+	// allocating space to the diff. At minimum height omit blank rows.
+	target := resourceStyle.Width(w).Render(resource) + "\n" + t.DimTxt.Width(w).Render(cluster)
+	if lipgloss.Height(target) > m.ctx.Height-12 {
+		target = resourceStyle.Render(components.TruncMiddle(resource, w, 12)) + "\n" +
+			t.DimTxt.Render(components.TruncMiddle(cluster, w, 12))
+	}
+	parts := []string{t.Danger.Width(w).Render(subject), target, stat}
+	buttons := components.RenderConfirmButtons(t, "Apply edits", m.confirmOnAction)
+	hint := components.RenderModalKeysRow(t, []components.KeyDesc{{Key: "↑/↓/pgup/pgdn", Desc: "scroll diff"}})
+	available := m.ctx.Height - 4 - lipgloss.Height(strings.Join(parts, "\n")) - lipgloss.Height(buttons) - 1
+	if available >= 5 {
+		parts = []string{parts[0], "", target, "", stat, ""}
+		buttons = "\n" + buttons
+		available -= 4
+	}
 	m.editViewport.SetWidth(w)
-	m.editViewport.SetHeight(max(1, min(20, m.ctx.Height-17)))
+	m.editViewport.SetHeight(max(1, min(20, available)))
 	m.editViewport.SoftWrap = true
 	m.editViewport.SetContent(body)
-
-	resourceStyle := lipgloss.NewStyle().Foreground(t.P.FG).Bold(true)
-	parts := []string{
-		t.Danger.Width(w).Render(subject),
-		"",
-		resourceStyle.Width(w).Render(resource),
-		t.DimTxt.Width(w).Render("cluster: " + m.ctx.ActiveContext),
-		"",
-		stat,
-	}
 	if body != "" {
-		parts = append(parts, "", m.editViewport.View())
+		parts = append(parts, m.editViewport.View())
 	}
-	parts = append(parts, "", components.RenderConfirmButtons(t, "Apply edits", m.confirmOnAction), components.RenderModalKeysRow(t, []components.KeyDesc{{Key: "↑/↓/pgup/pgdn", Desc: "scroll diff"}}))
+	parts = append(parts, buttons, hint)
 
 	content := textw.JoinVertical(lipgloss.Left, parts...)
 	return t.ModalDanger.Render(content)
@@ -981,15 +1020,35 @@ func confirmLabel(action, resource string) string {
 func (m *Model) renderConfirmModal(action, resource string) string {
 	t := m.ctx.Theme
 	resourceStyle := lipgloss.NewStyle().Foreground(t.P.FG).Bold(true)
+	w := max(20, min(72, m.ctx.Width-2)) - 6
+	scope := m.actionScope(m.tree.SelectedRef().Namespace)
+	button := components.TruncMiddle(confirmLabel(action, resource), w-12, 10)
+	// Keep the full target whenever it fits above the controls.
+	if lipgloss.Height(resourceStyle.Width(w).Render(resource+"\n"+scope)) > m.ctx.Height-10 {
+		name, detail, found := strings.Cut(resource, " · ")
+		if found {
+			detail = " · " + detail
+		}
+		resource = components.TruncMiddle(name, w-textw.Width(detail), 10) + detail
+		scope = compactScope(scope, w)
+	}
 	content := textw.JoinVertical(lipgloss.Left,
 		t.Danger.Render(action),
 		"",
-		resourceStyle.Render(resource),
-		t.DimTxt.Render(m.actionScope(m.tree.SelectedRef().Namespace)),
+		resourceStyle.Width(w).Render(resource),
+		t.DimTxt.Width(w).Render(scope),
 		"",
-		components.RenderConfirmButtons(t, confirmLabel(action, resource), m.confirmOnAction),
+		components.RenderConfirmButtons(t, button, m.confirmOnAction),
 	)
-	return t.ModalDanger.Width(max(20, min(72, m.ctx.Width-2))).Render(content)
+	return t.ModalDanger.Width(w + 6).Render(content)
+}
+
+func compactScope(scope string, w int) string {
+	lines := strings.Split(scope, "\n")
+	for i, line := range lines {
+		lines[i] = components.TruncMiddle(line, w, 12)
+	}
+	return strings.Join(lines, "\n")
 }
 
 // actionScope makes the target explicit even when the dialog hides the header.

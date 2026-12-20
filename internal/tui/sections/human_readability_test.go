@@ -17,18 +17,18 @@ func TestLogTimesCompactButRawCopyAndPrecisionSearchRemain(t *testing.T) {
 	l.SetPaneSize(60, 16)
 	raw := "2026-11-07T11:31:31.277055537Z INFO cart.session id=730a\n2026-11-08T00:00:00Z INFO next day"
 	l.Append(raw)
-	text := ansi.Strip(l.rendered)
+	text := ansi.Strip(strings.Join(l.rendered, "\n"))
 	require.Contains(t, text, "11:31:31 INFO cart.session")
 	require.Contains(t, text, "07 Nov 2026 · UTC")
 	require.Contains(t, text, "08 Nov 2026 · UTC")
 	require.NotContains(t, text, "277055537")
 	require.Equal(t, raw, l.YankPayload())
 	l.Update(tea.KeyPressMsg{Code: 't', Text: "t"}, c)
-	require.Contains(t, ansi.Strip(l.rendered), "277055537")
+	require.Contains(t, ansi.Strip(strings.Join(l.rendered, "\n")), "277055537")
 	l.Update(tea.KeyPressMsg{Code: 't', Text: "t"}, c)
 	l.filter.Open()
 	l.Update(tea.PasteMsg{Content: "277055537"}, c)
-	require.Contains(t, ansi.Strip(l.rendered), "277055537")
+	require.Contains(t, ansi.Strip(strings.Join(l.rendered, "\n")), "277055537")
 }
 
 func TestCompactTimeNormalizesTimezoneAndPreservesMessages(t *testing.T) {

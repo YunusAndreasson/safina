@@ -5,7 +5,10 @@ import (
 	"strings"
 	"testing"
 
+	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/YunusAndreasson/safina/internal/tui/keys"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/require"
 
@@ -80,7 +83,7 @@ func TestLogsIncrementalRenderMatchesFullRender(t *testing.T) {
 						fresh.recomputeFilter()
 						fresh.refreshContent()
 						require.Equal(t, fresh.filtered, logs.filtered)
-						require.Equal(t, fresh.rendered, logs.rendered, "chunk=%d end=%d full=%v", chunk, end, full)
+						require.Equal(t, strings.Join(fresh.rendered, "\n"), strings.Join(logs.rendered, "\n"), "chunk=%d end=%d full=%v", chunk, end, full)
 						require.Equal(t, fresh.compactTimeShown, logs.compactTimeShown)
 						require.Equal(t, fresh.YankPayload(), logs.YankPayload())
 					}
@@ -90,14 +93,14 @@ func TestLogsIncrementalRenderMatchesFullRender(t *testing.T) {
 					logs.recomputeFilter()
 					logs.refreshContent()
 					logs.Append("2026-11-09T12:00:00Z INFO next day")
-					got := logs.rendered
+					got := strings.Join(logs.rendered, "\n")
 					logs.refreshContent()
-					require.Equal(t, got, logs.rendered)
+					require.Equal(t, got, strings.Join(logs.rendered, "\n"))
 					logs.Reset("other", "default")
 					logs.Append("2026-11-10T12:00:00Z INFO new stream")
-					got = logs.rendered
+					got = strings.Join(logs.rendered, "\n")
 					logs.refreshContent()
-					require.Equal(t, got, logs.rendered)
+					require.Equal(t, got, strings.Join(logs.rendered, "\n"))
 				}
 			}
 		})
@@ -113,14 +116,13 @@ func TestLogsIncrementalRenderPreservesScroll(t *testing.T) {
 		require.True(t, logs.vp.AtBottom())
 		logs.Append("INFO another record\n")
 		require.True(t, logs.vp.AtBottom())
-		logs.follow = false
+		logs.Update(tea.KeyPressMsg{Code: 'f', Text: "f"}, &tuictx.Ctx{})
 		logs.vp.SetYOffset(3)
 		before := logs.vp.View()
 		logs.Append("INFO output arriving while scrolled up\n")
 		require.Equal(t, 3, logs.vp.YOffset())
 		require.Equal(t, before, logs.vp.View())
-		logs.follow = true
-		logs.vp.GotoBottom()
+		logs.Update(tea.KeyPressMsg{Code: 'G', Text: "G"}, &tuictx.Ctx{})
 		logs.Append("INFO resumed\n")
 		require.True(t, logs.vp.AtBottom())
 	}
@@ -133,26 +135,101 @@ func TestLogsNonmatchingChunksPreserveViewAndResume(t *testing.T) {
 		logs.vp.SoftWrap = wrap
 		logs.filter.Open()
 		logs.filter.Update(tea.PasteMsg{Content: "ERROR"})
+		logs.filter.Close()
 		logs.Append(strings.Repeat("2026-11-07T23:59:59Z ERROR a long record for wrapping and scrolling\n", 30))
-		logs.follow = false
+		logs.Update(tea.KeyPressMsg{Code: 'f', Text: "f"}, &tuictx.Ctx{})
 		logs.vp.SetYOffset(3)
 		before := logs.vp.View()
-		rendered := logs.rendered
+		rendered := strings.Join(logs.rendered, "\n")
 		for _, chunk := range []string{"2026-11-08T00:00:00Z INFO healthy\n", "partial ", "record\n", "2026-11-09T12:00:00Z ERR"} {
 			logs.Append(chunk)
-			require.Equal(t, rendered, logs.rendered)
+			require.Equal(t, rendered, strings.Join(logs.rendered, "\n"))
 			require.Equal(t, before, logs.vp.View())
 			require.Equal(t, 3, logs.vp.YOffset())
 		}
 		logs.Append("OR failed again\n")
-		require.Contains(t, logs.rendered, "09 Nov 2026")
-		require.NotContains(t, logs.rendered, "08 Nov 2026")
-		got := logs.rendered
+		require.Contains(t, strings.Join(logs.rendered, "\n"), "09 Nov 2026")
+		require.NotContains(t, strings.Join(logs.rendered, "\n"), "08 Nov 2026")
+		got := strings.Join(logs.rendered, "\n")
 		logs.refreshContent()
-		require.Equal(t, got, logs.rendered, "a partial line may become a match after skipped chunks")
+		require.Equal(t, got, strings.Join(logs.rendered, "\n"), "a partial line may become a match after skipped chunks")
 		logs.filter.Clear()
 		logs.recomputeFilter()
 		logs.refreshContent()
-		require.Contains(t, logs.rendered, "healthy", "nonmatching records must remain available")
+		require.Contains(t, strings.Join(logs.rendered, "\n"), "healthy", "nonmatching records must remain available")
 	}
+}
+
+func TestLogsTailMatchesFullViewport(t *testing.T) {
+	c := tuictx.New(theme.Default(), keys.Default(), nil, nil)
+	defer c.Cancel()
+	for _, wrap := range []bool{false, true} {
+		l := NewLogs(c)
+		l.SetPaneSize(64, 14)
+		key := func(r rune) { l.Update(tea.KeyPressMsg{Code: r, Text: string(r)}, c) }
+		if wrap {
+			key('w')
+		}
+		check := func() {
+			t.Helper()
+			full := viewport.New(viewport.WithWidth(l.vp.Width()), viewport.WithHeight(l.vp.Height()))
+			full.SoftWrap = wrap
+			full.SetContent(strings.Join(l.rendered, "\n"))
+			full.GotoBottom()
+			require.Equal(t, full.View(), l.vp.View())
+		}
+		for i := range 75 {
+			l.Append(fmt.Sprintf("2026-01-02T03:04:05Z %04d 界 café %s\n", i, strings.Repeat("x", i%7*21)))
+		}
+		check()
+		for _, w := range []int{32, 110, 48} {
+			l.SetPaneSize(w, w/4)
+			check()
+			l.Append("partial")
+			check()
+			l.Append(" record\n")
+			check()
+		}
+		l.Update(tea.KeyPressMsg{Code: tea.KeyPgUp}, c)
+		require.False(t, l.follow)
+		paused := l.vp.View()
+		l.Append(strings.Repeat("new line\n", 40))
+		require.Equal(t, paused, l.vp.View())
+		key('g')
+		require.Contains(t, ansi.Strip(l.vp.View()), "0000")
+		key('G')
+		check()
+		key('f')
+		l.Append("more\n")
+		key('f')
+		check()
+	}
+}
+
+func TestHighlightPreservesUnicode(t *testing.T) {
+	for _, s := range []string{"İstanbul api api", "K api", "Ⱥapi api", "api 世界 api"} {
+		style := lipgloss.NewStyle().Bold(true)
+		require.Equal(t, strings.ReplaceAll(s, "api", style.Render("api")), highlight(s, "api", false, style), s)
+	}
+}
+
+func TestPaneSpinnersStopAfterLoading(t *testing.T) {
+	c := tuictx.New(theme.Default(), keys.Default(), nil, nil)
+	defer c.Cancel()
+	l, e, d := NewLogs(c), NewEvents(c), NewDescribe(c)
+	l.SetPaneSize(80, 20)
+	e.SetPaneSize(80, 20)
+	d.SetPaneSize(80, 20)
+	e.loading, d.loading = true, true
+	check := func(want bool) {
+		for _, body := range []func(*tuictx.Ctx) string{l.Body, e.Body, d.Body} {
+			_ = body(c)
+			require.Equal(t, want, c.TakeSpinnerDrawn())
+		}
+	}
+	check(true)
+	l.Append("loaded")
+	e.SetItems(nil, nil)
+	d.SetYAML("kind: Pod", nil)
+	check(false)
 }

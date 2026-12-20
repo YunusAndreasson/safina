@@ -1,7 +1,6 @@
 package components
 
 import (
-	"fmt"
 	"image/color"
 	"strings"
 	"time"
@@ -19,9 +18,17 @@ type MetricBuffer struct {
 	Series     *metrics.Series
 	Memory     bool
 	cached     string
-	cacheKey   string
+	cacheKey   sparkKey
 	cacheTheme *theme.Theme
 	cacheBG    color.Color
+}
+
+type sparkKey struct {
+	series                         *metrics.Series
+	revision                       uint64
+	width                          int
+	bucket                         int64
+	dim, full, memory, placeholder bool
 }
 
 func Sparkline(t *theme.Theme, b *MetricBuffer, width int, bg lipgloss.Style) string {
@@ -38,14 +45,22 @@ func SparklineFull(t *theme.Theme, b *MetricBuffer, width int, bg lipgloss.Style
 
 func metricSpark(t *theme.Theme, b *MetricBuffer, width int, bg lipgloss.Style, dim, full bool) string {
 	width = max(2, width)
-	if b == nil || b.Series == nil || len(b.Series.Points) < 2 {
+	if b == nil || b.Series == nil {
 		return bg.Foreground(t.P.Dim).Render(strings.Repeat("·", width))
 	}
 	now := time.Now().Truncate(5 * time.Second)
-	rev := b.Series.Revision
 	dim = dim || b.Series.Latest.Status(now) != metrics.Available
-	cacheKey := fmt.Sprintf("%d/%d/%d/%t/%t", width, rev, now.Unix(), dim, full)
+	cacheKey := sparkKey{series: b.Series, revision: b.Series.Revision, width: width, dim: dim, full: full, memory: b.Memory, placeholder: len(b.Series.Points) < 2}
+	// Only full charts extend the time axis beyond the latest observation.
+	if full {
+		cacheKey.bucket = now.Unix()
+	}
 	if b.cacheKey == cacheKey && b.cacheTheme == t && b.cacheBG == bg.GetBackground() {
+		return b.cached
+	}
+	b.cacheKey, b.cacheTheme, b.cacheBG = cacheKey, t, bg.GetBackground()
+	if cacheKey.placeholder {
+		b.cached = bg.Foreground(t.P.Dim).Render(strings.Repeat("·", width))
 		return b.cached
 	}
 	points := b.Series.Points
@@ -58,7 +73,6 @@ func metricSpark(t *theme.Theme, b *MetricBuffer, width int, bg lipgloss.Style, 
 	}
 	ceiling := MetricCeiling(b.Series.Points, b.Memory)
 	b.cached = RenderMetricChart(t, points, start, end, width, 1, b.Memory, false, dim, false, ceiling, bg)
-	b.cacheKey, b.cacheTheme, b.cacheBG = cacheKey, t, bg.GetBackground()
 	return b.cached
 }
 

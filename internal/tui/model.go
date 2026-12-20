@@ -339,6 +339,7 @@ type Model struct {
 	// frameTopInset is the frame's top edge when it is not the page's own
 	// tab rule: one row the page starts below.
 	frameTopInset int
+	pageHeader    pageHeaderCache
 
 	// pageTab is the tab a resource page shows; entryTab is the one it was
 	// opened on, which Esc returns to before it leaves the page. pageMemo

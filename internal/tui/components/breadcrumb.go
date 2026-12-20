@@ -85,12 +85,5 @@ func BreadcrumbRamped(crumbs []Crumb, w int, ramp []lipgloss.Style, sepStyle lip
 	}
 	last := rawParts[len(rawParts)-1]
 	current := ramp[len(ramp)-1]
-	if textw.Width(last) <= w {
-		return current.Render(last)
-	}
-	rs := []rune(last)
-	if w <= 1 {
-		return current.Render("…")
-	}
-	return current.Render(string(rs[:w-1]) + "…")
+	return current.Render(TruncMiddle(last, w, min(5, w/2)))
 }

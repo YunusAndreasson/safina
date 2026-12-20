@@ -143,6 +143,7 @@ func (s *Events) PaneTitle() string { return s.name }
 
 func (s *Events) recomputeViewportSize() {
 	inner := components.PanelContentWidth(s.modalW)
+	widthChanged := s.vp.Width() != inner
 	s.vp.SetWidth(inner)
 	h := s.modalH - 2
 	if s.filter.Active() || s.filter.Value() != "" {
@@ -151,10 +152,16 @@ func (s *Events) recomputeViewportSize() {
 	if h < 3 {
 		h = 3
 	}
+	heightChanged := s.vp.Height() != h
 	s.vp.SetHeight(h)
 	s.filter.SetWidth(components.ModalFilterWidth(s.modalW))
-	// Re-render rows since column widths changed.
-	s.refreshContent()
+	// The parent supplies the pane size on every paint. Only a new
+	// column width changes the text of an already formatted event.
+	if widthChanged {
+		s.refreshContent()
+	} else if heightChanged {
+		s.vp.SetYOffset(s.vp.YOffset())
+	}
 }
 
 func (s *Events) recomputeFilter() {
@@ -215,10 +222,6 @@ func (s *Events) renderRowWithCountWidth(e k8s.EventInfo, w, countW int) string 
 	}
 	// HumanDuration uses at most five cells for compact Kubernetes ages.
 	age := lipgloss.NewStyle().Width(9).Align(lipgloss.Right).Render(e.Age + " ago")
-	meta := t.Meta.Render(age) + "  " + typeStyle.Render(lipgloss.NewStyle().Width(7).Render(e.Type)) + "  " + t.NameStrong.Render(e.Reason)
-	if e.Count > 1 {
-		meta += t.Meta.Render(fmt.Sprintf("  ×%d", e.Count))
-	}
 	message := strings.Join(strings.Fields(e.Message), " ")
 	if !s.wrap {
 		kind := lipgloss.NewStyle().Width(7).Render(e.Type)
@@ -230,6 +233,10 @@ func (s *Events) renderRowWithCountWidth(e k8s.EventInfo, w, countW int) string 
 		}
 		prefix := t.Meta.Render(age) + " " + typeStyle.Render(kind) + " " + t.NameStrong.Render(reason) + t.Meta.Render(lipgloss.NewStyle().Width(countW).Render(count)) + "  "
 		return ansi.Truncate(prefix+message, w, "…")
+	}
+	meta := t.Meta.Render(age) + "  " + typeStyle.Render(lipgloss.NewStyle().Width(7).Render(e.Type)) + "  " + t.NameStrong.Render(e.Reason)
+	if e.Count > 1 {
+		meta += t.Meta.Render(fmt.Sprintf("  ×%d", e.Count))
 	}
 	return ansi.Wrap(meta, w, "") + "\n" + indent(ansi.Wrap(message, max(1, w-2), ""), "  ")
 }
@@ -274,7 +281,8 @@ func (s *Events) Update(msg tea.Msg, c *tuictx.Ctx) (tea.Cmd, bool) {
 
 	case key.Matches(km, c.Keys.Wrap):
 		s.wrap = !s.wrap
-		s.vp.SoftWrap = s.wrap
+		// renderRowWithCountWidth already wraps and indents the message.
+		// The viewport can scroll those physical lines directly.
 		s.refreshContent()
 		return nil, false
 	}
@@ -318,7 +326,7 @@ func (s *Events) viewportBlock(c *tuictx.Ctx) string {
 	default:
 		st.Loaded = true
 	}
-	return components.CenteredViewportBlock(c.Theme, c.SpinnerView(), s.vp, st)
+	return components.CenteredViewportBlock(c.Theme, c.SpinnerView, s.vp, st)
 }
 
 // Indicators is the events' count for the right end of the tab rule.

@@ -57,7 +57,7 @@ func TestEmptyArtworkNeverReplacesErrorsLoadingOrData(t *testing.T) {
 		{Loading: true, Loading_: "loading resources", EmptyArt: AnchorArt},
 		{Loaded: true, EmptyArt: BeaconArt},
 	} {
-		text := ansi.Strip(CenteredViewportBlock(t1, "*", vp, state))
+		text := ansi.Strip(CenteredViewportBlock(t1, func() string { return "*" }, vp, state))
 		require.NotContains(t, text, "#")
 		if state.Err != nil {
 			require.Contains(t, text, "permission denied")

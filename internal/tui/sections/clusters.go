@@ -170,7 +170,7 @@ func (s *ClusterSwitcher) renderList(t *theme.Theme, w, rows int, activeContext 
 			dot = t.GreenTxt.Render("● ")
 		}
 		bg := t.RowBgFor(i, selected)
-		name := bg.Foreground(t.P.FG).Bold(selected).Render(components.TruncPad(it.Name, w-4))
+		name := bg.Foreground(t.P.FG).Bold(selected).Render(components.TruncMiddlePad(it.Name, w-4))
 		out = append(out, bg.Render(dot)+name)
 	}
 	for len(out) < rows {

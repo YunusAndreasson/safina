@@ -22,6 +22,7 @@ func FuzzNavigationTransitions(f *testing.F) {
 	f.Add([]byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27})
 	f.Add([]byte{9, 2, 2, 3, 0, 0, 4, 8, 0, 22, 23, 0, 0, 13, 4, 4, 2, 0, 0})
 	f.Add([]byte{20, 6, 20, 3, 6, 10, 6, 0, 22, 23, 0})
+	f.Add([]byte{55, 78, 68, 244, 25, 8, 122, 189, 43, 210, 212, 108, 28, 43})
 	f.Fuzz(navigationTransitionCase)
 }
 
@@ -97,10 +98,14 @@ func navigationTransitionCase(t *testing.T, data []byte) {
 			require.LessOrEqual(t, ansi.StringWidth(row), m.ctx.Width, "step %d state %v input %v", step, m.state, data[:step+1])
 		}
 		require.NotEmpty(t, m.tree.Path())
-		// The page model's invariants: a reading view is always some
-		// resource page's tab, and the children tab is never the subject.
-		if _, reading := stateReadingTab(m.state); reading {
-			require.True(t, m.pageTab.IsReading(), "step %d input %v", step, data[:step+1])
+		// Reading a list row opens a modal and keeps the underlying tab.
+		// On the resource page the same command selects its matching tab.
+		if tab, reading := stateReadingTab(m.state); reading {
+			if m.modalOpen() {
+				require.False(t, m.pageTab.IsReading(), "step %d input %v", step, data[:step+1])
+			} else {
+				require.Equal(t, tab, m.pageTab, "step %d input %v", step, data[:step+1])
+			}
 		}
 		if m.tree.OnResourcePage() && m.state == stateMain {
 			require.Equal(t, m.pageTab != sections.WSTabChildren, m.tree.PageSubject, "step %d input %v", step, data[:step+1])

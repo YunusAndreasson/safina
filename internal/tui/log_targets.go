@@ -161,7 +161,7 @@ func (m *Model) startTargetLogs(target logTarget, previous bool) tea.Cmd {
 		if cs == nil {
 			cs = client.Clientset
 		}
-		ch := make(chan k8s.PodLogEvent)
+		ch := make(chan k8s.PodLogEvent, logBatchSize)
 		go func() {
 			if mgr.History.EvidenceEnabled() {
 				snapshotCtx, cancel := k8s.SnapshotContext(ctx)

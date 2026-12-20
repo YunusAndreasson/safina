@@ -124,6 +124,9 @@ func TestRow_WidthMatchesSpec(t *testing.T) {
 			out := Row(th, tc.vals, tc.widths, tc.aligns, false, 0)
 			want := sumInts(tc.widths) + GapTotal(len(tc.widths)) + EdgeTotal()
 			got := lipgloss.Width(out)
+			if lipgloss.Height(out) != 1 {
+				t.Errorf("row wrapped: %q", ansi.Strip(out))
+			}
 			if got != want {
 				t.Errorf("Row rendered width = %d, want %d", got, want)
 			}

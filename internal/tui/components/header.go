@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/YunusAndreasson/safina/internal/tui/textw"
 	"github.com/YunusAndreasson/safina/internal/tui/theme"
@@ -160,7 +159,7 @@ func identityBlock(t *theme.Theme, in HeaderInput) []string {
 			v = "—"
 			st = label
 		}
-		return label.Render(fmt.Sprintf("%-8s ", name)) + st.Render(ansi.Truncate(v, headerValueW, "…"))
+		return label.Render(fmt.Sprintf("%-8s ", name)) + st.Render(TruncMiddle(v, headerValueW, 10))
 	}
 	return padBlock([]string{
 		row("context", in.Context, lipgloss.NewStyle().Foreground(t.P.Cyan).Bold(true)),

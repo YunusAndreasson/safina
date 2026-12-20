@@ -155,22 +155,11 @@ func TestTree_PVRows_ShowClaimAccessReclaim(t *testing.T) {
 	assert.Contains(t, out, "Retain")
 
 	// Column order: STATUS < CLAIM < CAPACITY < ACCESS < RECLAIM < AGE.
-	// lipgloss may wrap a styled header across physical lines (header cells
-	// are emitted as fixed-width style blocks; if any cell rolls past the
-	// terminal column the join inserts a newline). Strip ANSI and flatten
-	// newlines so we can compare positions of labels regardless of where
-	// the wrap fell. CAPACITY's column is 7 wide so the visible label is
-	// the truncated prefix "CAPACIT" — anchor on the prefix.
-	flat := strings.ReplaceAll(stripANSI(out), "\n", " ")
-	// Trim to the first data row so trailing rows can't be the source of an
-	// earlier match. The first data cell is the pv-001 name.
-	if cut := strings.Index(flat, "pv-001"); cut > 0 {
-		flat = flat[:cut]
-	}
+	flat, _, _ := strings.Cut(stripANSI(out), "\n")
 	idx := func(s string) int { return strings.Index(flat, s) }
 	require.Greater(t, idx("CLAIM"), idx("STATUS"), "CLAIM sits to the right of STATUS")
-	require.Greater(t, idx("CAPACI"), idx("CLAIM"), "CAPACITY sits to the right of CLAIM")
-	require.Greater(t, idx("ACCESS"), idx("CAPACI"), "ACCESS sits to the right of CAPACITY")
+	require.Greater(t, idx("CAPACITY"), idx("CLAIM"), "CAPACITY sits to the right of CLAIM")
+	require.Greater(t, idx("ACCESS"), idx("CAPACITY"), "ACCESS sits to the right of CAPACITY")
 	require.Greater(t, idx("RECLAIM"), idx("ACCESS"), "RECLAIM sits to the right of ACCESS")
 	require.Greater(t, idx("AGE"), idx("RECLAIM"), "AGE sits to the right of RECLAIM")
 }

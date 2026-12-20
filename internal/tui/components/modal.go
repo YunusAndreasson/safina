@@ -77,7 +77,7 @@ type BlockState struct {
 // status caption (loading spinner, error, empty, no-match) sized to fill the
 // viewport's footprint. Replaces the per-section `viewportBlock` helpers
 // that all duplicated this exact branch ladder.
-func CenteredViewportBlock(t *theme.Theme, spinner string, vp viewport.Model, st BlockState) string {
+func CenteredViewportBlock(t *theme.Theme, spinner func() string, vp viewport.Model, st BlockState) string {
 	if st.Loaded {
 		return vp.View()
 	}
@@ -94,7 +94,7 @@ func CenteredViewportBlock(t *theme.Theme, spinner string, vp viewport.Model, st
 		if !strings.HasSuffix(caption, "…") {
 			caption += "…"
 		}
-		return box.Render(t.Idle.Render(spinner + " " + caption))
+		return box.Render(t.Idle.Render(spinner() + " " + caption))
 	case st.Err != nil:
 		return box.Render(lipgloss.NewStyle().Foreground(t.P.Red).Render(st.Err.Error()))
 	case st.Empty:

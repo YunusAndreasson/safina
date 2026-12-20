@@ -63,14 +63,24 @@ func PageFrame(t *theme.Theme, title string, w, h int, content string, accent co
 // draws the swell in the bottom row when enough rows above it are empty.
 func PageBody(t *theme.Theme, w, h int, lines []string, waterline bool) string {
 	contentW := PanelContentWidth(w)
-	used := 0
-	for i := range min(h, len(lines)) {
-		if strings.TrimSpace(ansi.Strip(lines[i])) != "" {
-			used = i + 1
+	// Only the last few rows can suppress the waterline. Stop on the
+	// first occupied row instead of stripping ANSI from the whole page.
+	swell := waterline && h > minWaterlineGap
+	visible := max(0, min(h, len(lines)))
+	if swell {
+		for i := visible - 1; i >= h-minWaterlineGap-1; i-- {
+			if strings.TrimSpace(ansi.Strip(lines[i])) != "" {
+				swell = false
+				break
+			}
 		}
 	}
-	swell := waterline && h-used > minWaterlineGap
 	var b strings.Builder
+	size := max(0, h-visible) * (w + 1)
+	for _, line := range lines[:visible] {
+		size += max(w, len(line)+2) + 1
+	}
+	b.Grow(size)
 	for i := range h {
 		if i > 0 {
 			b.WriteByte('\n')
@@ -122,7 +132,8 @@ func FitLine(ln string, w int) string { return fitLine(ln, w) }
 func fitLine(ln string, w int) string {
 	n := textw.Width(ln)
 	if n > w {
-		return lipgloss.NewStyle().MaxWidth(w).Render(ln)
+		ln = ansi.Truncate(ln, w, "")
+		n = textw.Width(ln)
 	}
 	return ln + strings.Repeat(" ", w-n)
 }

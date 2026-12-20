@@ -35,3 +35,11 @@ func TestFrameEdgeSetsTheTextIntoTheRuleAtExactWidth(t *testing.T) {
 	require.True(t, strings.HasPrefix(got, "╭─ prod > shop ─"), got)
 	require.True(t, strings.HasSuffix(got, "─ restarted ─╮"), got)
 }
+
+func TestFrameEdgeKeepsGraphemesBeforeRule(t *testing.T) {
+	line := " 👩‍💻 e\u0301 東京               help "
+	edge := ansi.Strip(FrameEdge(theme.Default(), line, ansi.StringWidth(line), true))
+	require.Equal(t, ansi.StringWidth(line), ansi.StringWidth(edge))
+	require.Contains(t, edge, "👩‍💻 e\u0301 東京")
+	require.Contains(t, edge, "help")
+}
