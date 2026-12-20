@@ -45,3 +45,40 @@ func (t *Tree) ShowOverviewPreview(ch *Children) {
 	t.LoadErr = nil
 	t.cursor = clamp(t.cursor, max(0, t.visibleCount()-1))
 }
+
+// Refreshes only need one identity. Avoid materializing a NodeRef for
+// every pod or workload just to restore the cursor.
+func (t *Tree) indexOfRow(prev NodeRef) int {
+	if t.children == nil {
+		return -1
+	}
+	switch {
+	case t.children.Kind == k8s.KindPod:
+		if prev.Kind != k8s.KindPod || prev.SubKind != "" {
+			return -1
+		}
+		pods := t.filteredPods()
+		for i := range pods {
+			if pods[i].Name == prev.Name && pods[i].Namespace == prev.Namespace {
+				return i
+			}
+		}
+	case t.children.Kind == k8s.KindApp && !t.appFolderRows():
+		if prev.Kind != k8s.KindApp {
+			return -1
+		}
+		apps := t.filteredApps()
+		for i := range apps {
+			if apps[i].Name == prev.Name && apps[i].Namespace == prev.Namespace && apps[i].Kind == prev.SubKind {
+				return i
+			}
+		}
+	default:
+		for i, r := range t.visibleRows() {
+			if r.Kind == prev.Kind && r.SubKind == prev.SubKind && r.Name == prev.Name && r.Namespace == prev.Namespace {
+				return i
+			}
+		}
+	}
+	return -1
+}

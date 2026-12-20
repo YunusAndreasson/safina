@@ -60,34 +60,39 @@ func FrameEdge(t *theme.Theme, line string, w int, top bool) string {
 // sides.
 func FrameSides(t *theme.Theme, page string) string {
 	side := lipgloss.NewStyle().Foreground(t.P.Dim).Render("│")
-	rows := strings.Split(page, "\n")
-	for i, r := range rows {
-		rows[i] = side + r + side
+	var b strings.Builder
+	b.Grow(len(page) + 2*len(side)*(1+strings.Count(page, "\n")))
+	b.WriteString(side)
+	for {
+		line, rest, more := strings.Cut(page, "\n")
+		b.WriteString(line)
+		b.WriteString(side)
+		if !more {
+			return b.String()
+		}
+		b.WriteByte('\n')
+		b.WriteString(side)
+		page = rest
 	}
-	return strings.Join(rows, "\n")
 }
 
 // blankRun finds the widest run of spaces in plain text, in cells, as the
 // half-open range [a, b).
 func blankRun(plain string) (int, int) {
 	bestA, bestB := 0, 0
-	cell, runA := 0, -1
-	for _, r := range plain {
-		cw := max(1, textw.Width(string(r)))
-		if r == ' ' {
-			if runA < 0 {
-				runA = cell
-			}
-		} else {
-			if runA >= 0 && cell-runA > bestB-bestA {
-				bestA, bestB = runA, cell
-			}
-			runA = -1
+	cell := 0
+	for len(plain) > 0 {
+		word, rest, found := strings.Cut(plain, " ")
+		if !found {
+			break
 		}
-		cell += cw
-	}
-	if runA >= 0 && cell-runA > bestB-bestA {
-		bestA, bestB = runA, cell
+		cell += textw.Width(word)
+		plain = strings.TrimLeft(rest, " ")
+		spaces := 1 + len(rest) - len(plain)
+		if spaces > bestB-bestA {
+			bestA, bestB = cell, cell+spaces
+		}
+		cell += spaces
 	}
 	return bestA, bestB
 }

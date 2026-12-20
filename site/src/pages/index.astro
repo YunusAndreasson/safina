@@ -27,7 +27,7 @@ const shot = (name: string) => {
 
 <Base
   title="Safina: the Kubernetes TUI for teams that ship fast"
-  description="A terminal UI for Kubernetes, for teams that ship fast. It answers a keypress in about 20 ms, jumps to what’s broken and shows you why, and asks before every write."
+  description="A terminal UI for Kubernetes, for teams that ship fast. Jump to a failing workload, read its logs and review changes before you apply them."
 >
   <Nav />
   <main id="main">
@@ -36,17 +36,14 @@ const shot = (name: string) => {
 
     {/* Features, as the nav names it: the named features, Chat to the interlude, and Also on board after Speed (data-nav in Aboard.astro). */}
     <div id="features">
-      <Feature id="chat" name="Chat" heading="It already knows what you’re looking at.">
+      <Feature id="chat" name="Chat" heading="Ask about a failing workload.">
         <p>
-          Press <kbd class="cap">i</kbd> and ask what’s wrong. The model gets the cluster, namespace and resource you’re
-          on and, from the Logbook, what you’ve already tried there, so you don’t paste stack traces into a
-          browser tab. Open a logs entry in the Logbook and <kbd class="cap">c</kbd> hands it the lines
-          you&nbsp;read.
+          Press <kbd class="cap">i</kbd> to ask what went wrong. Chat includes the workload’s status and recent <b>Logbook</b> activity.
+          To share logs, open their Logbook entry. Press <kbd class="cap">c</kbd> to attach them and Enter to&nbsp;send.
         </p>
         <p>
-          It answers with keys to press, like <kbd class="cap">e</kbd> for events or <kbd class="cap">U</kbd> to roll
-          back, and it can’t press them itself. The cluster stays your <i>amanah</i>, your trust and
-          your&nbsp;call.
+          If the model suggests a rollback, you decide whether to press <kbd class="cap">U</kbd>.
+          The cluster remains your <i>amanah</i>, your&nbsp;responsibility.
         </p>
         <Frame
           slot="figure"
@@ -54,22 +51,22 @@ const shot = (name: string) => {
           crop={shot("chat-m")}
           cast={{ src: chatCast, still: "chat", key: "c", label: "attach to chat", end: "still" }}
           panCols={99}
-          alt="The chat panel beside the workloads list, answering from the crash logs attached from the Logbook: ledger-api starts v2.14.0 at 11:15:50, can’t reach the database on three retries, fails the lookup of ledger-db-primary with no such host, and panics. The cause: the cluster’s DNS has no record for ledger-db-primary, so no Service has that name or the config names the wrong one, and pressing R won’t help. Next: press d to find where the host is set, filter the Services for ledger-db to find the real name, and press E to change it."
+          alt="Chat reads the attached ledger-api logs. Version 2.14.0 started at 11:15:50 and panicked after three database retries. DNS could not resolve ledger-db-primary. Chat suggests checking the configuration with d, finding the ledger-db Service, then editing the host with E. A restart won’t fix the name."
         />
       </Feature>
 
       <Feature id="safety" name="Barbarossa mode" heading="Lowercase reads. Uppercase writes.">
         <p>
-          A slipped finger can only ever read. The keys that write are <b>Barbarossa&nbsp;mode</b>, named for the
-          red-&#8288;bearded Ottoman admiral. They all need Shift, and they’re red, like every confirmation. Scaling
-          asks how many, an edit shows you the diff before it’s applied, and everything else asks for a&nbsp;yes.
+          Hold Shift to start a write from the resource list. <b>Barbarossa mode</b> marks these keys and prompts
+          in red, after the red-&#8288;bearded Ottoman admiral. Review the diff before applying an edit.
+          Scaling asks for a replica count. Other writes ask for&nbsp;confirmation.
         </p>
         <p>
-          Then <b>Rollout watch</b> takes over. A scale, restart or edit isn’t done just because the API accepted it, so
-          safina follows it until the pods are ready. If they still aren’t after five minutes, it&nbsp;tells&nbsp;you.
+          The API can accept a change before the pods are ready. After a scale, restart or edit, <b>Rollout watch</b> checks
+          readiness. It warns you if the pods still aren’t ready after five&nbsp;minutes.
         </p>
         <p class="quiet">
-          <b>No autopilot</b> means safina never picks a cluster for you, not even&nbsp;yesterday’s.
+          <b>No autopilot</b> means you choose the cluster every time you start&nbsp;safina.
         </p>
         <Frame
           slot="figure"
@@ -85,21 +82,18 @@ const shot = (name: string) => {
         </div>
       </Feature>
 
-      <Feature id="logbook" name="Logbook" heading="Still there in the morning.">
+      <Feature id="logbook" name="Logbook" heading="Keep the logs after the pod is gone.">
         <p>
-          Kubernetes keeps events for an hour by default, and a replaced pod takes its logs with it. The <b>Logbook</b> keeps
-          what you saw: the logs and events you read, and every write with the state before and
-          after&nbsp;it.
+          Kubernetes keeps events for an hour by default. The <b>Logbook</b> saves the logs and events you read
+          and the state before and after each&nbsp;write.
         </p>
         <p>
-          Afterwards, export the night, from the <i>bismillah</i> before your first look
-          to the <i>alhamdulillah</i> when the pods are ready, as a timeline with a postmortem template. That works without cluster access, which helps when the cluster was the problem. Every
-          entry keeps its <i>isnad</i>, the
-          chain it came through: which cluster, which session, when it happened and when you&nbsp;saw&nbsp;it.
+          Each entry has an <i>isnad</i>, a record of its cluster, session and timestamps.
+          The timeline runs from the <i>bismillah</i> before your first look to the <i>alhamdulillah</i> when the pods are ready.
+          You can export it with a postmortem template even when the cluster is&nbsp;offline.
         </p>
         <p class="quiet">
-          It lives on your machine, readable only by you, with secrets redacted. It records what you did and saw in
-          safina, so it isn’t an audit log of the&nbsp;cluster.
+          Your local Logbook records only what you do in safina. It redacts text that matches known secret&nbsp;patterns.
         </p>
         <Frame
           slot="figure"
@@ -108,7 +102,7 @@ const shot = (name: string) => {
           cast={{ src: historyCast, still: "history", key: ":", label: "logbook", end: "still" }}
           panCols={80}
           panStart={26}
-          alt="The Logbook for ledger-api, newest first: the DATABASE_URL edit, timestamped from requested, through the before snapshot, the changed fields, the API accepting it and the after snapshot, to progress at 0 and then 1 of 2 ready, and completed at 2 of 2 ready eight seconds after it was requested."
+          alt="The ledger-api Logbook shows the DATABASE_URL edit, newest entry first. It records the request, snapshots before and after the change, the diff and API acceptance. Readiness rose from 0 to 1 to 2 of 2 pods in eight seconds."
         />
       </Feature>
 

@@ -69,12 +69,13 @@ func (f *Forwards) MoveCursor(delta int) {
 // to render an alternate "no forwards" message rather than an empty box.
 func (f *Forwards) Empty() bool { return len(f.rows) == 0 }
 
-// Body returns the inline unframed content for embedding in the workspace
-// tab area. Same content as View(w) — kept as an alias so the workspace's
-// tab dispatch reads consistently with other sections.
+// Body keeps the selected forward in view when the page height is known.
 func (f *Forwards) Body(w int, height ...int) string {
 	if len(f.rows) == 0 && len(height) > 0 {
 		return components.IllustratedEmpty(f.theme, w, height[0], components.AnchorArt, "no active forwards", components.RenderModalKeysRow(f.theme, []components.KeyDesc{{Key: "f", Desc: "start on a Pod or Service"}}))
+	}
+	if len(height) > 0 {
+		return f.view(w, height[0])
 	}
 	return f.View(w)
 }
@@ -85,6 +86,10 @@ func (f *Forwards) PaneTitle() string { return "port forwards" }
 // View renders the modal contents. Caller wraps in the standard modal
 // frame and modalBackdrop — same as renderConfirmModal.
 func (f *Forwards) View(w int) string {
+	return f.view(w, 0)
+}
+
+func (f *Forwards) view(w, height int) string {
 	t := f.theme
 	if len(f.rows) == 0 {
 		body := lipgloss.NewStyle().Foreground(t.P.FGFade).Render("  (no active forwards)")
@@ -100,15 +105,23 @@ func (f *Forwards) View(w int) string {
 	if !compact {
 		lines = append(lines, header)
 	}
+	start, end := 0, len(f.rows)
+	if height > 0 {
+		rowHeight := 1
+		if compact {
+			rowHeight = 3
+		}
+		// Reserve the header, blank line and stop hint.
+		start, end = components.VisibleRange(f.cur, end, (height-len(lines)-2)/rowHeight)
+	}
 	now := time.Now()
-	for i, r := range f.rows {
+	for i := start; i < end; i++ {
+		r := f.rows[i]
 		marker := "  "
 		if i == f.cur {
 			marker = lipgloss.NewStyle().Foreground(t.P.Pink).Bold(true).Render("▸ ")
 		}
-		ctxNs := truncMid(r.ContextName+"/"+r.Namespace, 22)
 		kind := strings.ToLower(r.TargetKind)
-		name := truncMid(r.TargetName, 22)
 		ports := fmt.Sprintf("%d→%d", r.LocalPort, r.RemotePort)
 		up := humanShort(now.Sub(r.StartedAt))
 		if compact {
@@ -118,11 +131,13 @@ func (f *Forwards) View(w int) string {
 			}
 			lines = append(lines,
 				marker+t.BlueBold.Render(ansi.Truncate(status, max(1, w-2), "…")),
-				t.Hint.Render("  "+ansi.Truncate(kind+"/"+r.TargetName, max(1, w-2), "…")),
-				t.Hint.Render("  "+ansi.Truncate(r.ContextName+"/"+r.Namespace, max(1, w-2), "…")),
+				t.Hint.Render("  "+truncMid(kind+"/"+r.TargetName, w-2)),
+				t.Hint.Render("  "+truncMid(r.ContextName+"/"+r.Namespace, w-2)),
 			)
 			continue
 		}
+		ctxNs := truncMid(r.ContextName+"/"+r.Namespace, 22)
+		name := truncMid(r.TargetName, 22)
 		row := forwardColumns(ctxNs, kind, name, ports, up)
 		style := lipgloss.NewStyle().Foreground(t.P.FG)
 		if r.Stale {
@@ -144,15 +159,7 @@ func (f *Forwards) View(w int) string {
 // truncMid keeps the start and end and inserts "…" so the human-meaningful
 // context/name fragments stay readable when they overflow.
 func truncMid(s string, width int) string {
-	if len(s) <= width {
-		return s
-	}
-	if width < 3 {
-		return s[:width]
-	}
-	left := (width - 1) / 2
-	right := width - 1 - left
-	return s[:left] + "…" + s[len(s)-right:]
+	return components.TruncMiddle(s, width, width/2)
 }
 
 // humanShort renders a Duration like "3s", "5m", "2h"; matches the topbar's

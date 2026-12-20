@@ -185,7 +185,12 @@ func topbar(t *theme.Theme, w int, in TopbarInput) string {
 			if !crumb.Pinned {
 				continue
 			}
-			cluster := ansi.Truncate(crumb.Label, budget, "…")
+			clusterW := budget
+			if i+1 < len(in.Crumbs) && budget >= 18 {
+				// Leave room for the separator and the resource suffix.
+				clusterW -= 3 + min(12, budget/2-3)
+			}
+			cluster := TruncMiddle(crumb.Label, clusterW, min(10, clusterW/2))
 			crumbCell = ramp[len(ramp)-1].Render(cluster)
 			remaining := budget - textw.Width(cluster) - 3
 			if i+1 < len(in.Crumbs) && remaining > 3 {

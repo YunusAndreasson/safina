@@ -1629,11 +1629,7 @@ func truncate(s string, maxW int) string {
 	if maxW < 2 {
 		return strings.Repeat(".", maxW)
 	}
-	rs := []rune(s)
-	if len(rs) <= maxW-1 {
-		return s
-	}
-	return string(rs[:maxW-1]) + "…"
+	return ansi.Truncate(s, maxW, "…")
 }
 
 // ── tree selection helpers (read t.cursor for kinds the Tree doesn't expose) ──

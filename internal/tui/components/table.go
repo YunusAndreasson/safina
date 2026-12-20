@@ -76,7 +76,9 @@ func styledRow(t *theme.Theme, vals []string, widths []int, aligns []Align, sele
 		if i < len(aligns) && aligns[i] == AlignRight {
 			s = s.AlignHorizontal(lipgloss.Right)
 		}
-		cells[i] = s.Render(v)
+		// Each logical row must occupy one terminal line even when a
+		// counter grows beyond its column (for example 10000 restarts).
+		cells[i] = s.Render(ansi.Truncate(v, widths[i], "…"))
 	}
 	gap := bg.Width(gapW).Render("")
 	pad := bg.Width(edgePad).Render("")
@@ -263,9 +265,22 @@ func TruncMiddlePad(s string, w int) string {
 	if textw.Width(s) <= w || w < 7 {
 		return TruncPad(s, w)
 	}
-	tail := min(5, (w-1)/2)
-	head := w - tail - 1
-	return ansi.Cut(s, 0, head) + "…" + ansi.Cut(s, textw.Width(s)-tail, textw.Width(s))
+	tail := min(5, w-4)
+	return TruncPad(TruncMiddle(s, w, tail), w)
+}
+
+// TruncMiddle reserves tail cells for a distinguishing suffix. A wide glyph
+// can straddle the cut, so measure the actual suffix before fitting the head.
+func TruncMiddle(s string, w, tail int) string {
+	total := textw.Width(s)
+	if total <= w {
+		return s
+	}
+	if w < 3 {
+		return ansi.Cut(s, 0, w)
+	}
+	suffix := ansi.Cut(s, total-min(tail, w-2), total)
+	return ansi.Cut(s, 0, w-1-textw.Width(suffix)) + "…" + suffix
 }
 
 // Spread lets a table use a wide screen the way terminal tables do: spare

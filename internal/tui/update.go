@@ -667,22 +667,15 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.Update(msg.event)
 
 	case k8s.PodLogEvent:
-		if msg.Done {
+		if msg.Line != "" {
+			m.logs.Append(msg.Line)
+		}
+		if msg.Done || msg.Err != nil {
 			m.logs.EndStream(msg.Err)
 			if msg.Err != nil && !isCanceled(msg.Err) {
 				return m, m.logStreamFailed(msg.Err)
 			}
 			return m, nil
-		}
-		if msg.Err != nil {
-			m.logs.EndStream(msg.Err)
-			if isCanceled(msg.Err) {
-				return m, nil
-			}
-			return m, m.logStreamFailed(msg.Err)
-		}
-		if msg.Line != "" {
-			m.logs.Append(msg.Line)
 		}
 		return m, m.nextLogLine()
 
@@ -2530,6 +2523,10 @@ type logEventMsg struct {
 	event   k8s.PodLogEvent
 }
 
+// Limit each redraw to eight 4 KiB reads. Never wait for a second read:
+// quiet pods should display a partial line immediately.
+const logBatchSize = 8
+
 func (m *Model) nextLogLine() tea.Cmd {
 	if m.logCh == nil {
 		return nil
@@ -2539,6 +2536,28 @@ func (m *Model) nextLogLine() tea.Cmd {
 		event, ok := <-ch
 		if !ok {
 			return logEventMsg{channel: ch, event: k8s.PodLogEvent{Done: true}}
+		}
+		var batch strings.Builder
+	drain:
+		for i := 1; i < logBatchSize && !event.Done && event.Err == nil; i++ {
+			select {
+			case next, open := <-ch:
+				if !open {
+					event.Done = true
+					break drain
+				}
+				if batch.Len() == 0 {
+					batch.Grow(len(event.Line) + len(next.Line))
+					batch.WriteString(event.Line)
+				}
+				batch.WriteString(next.Line)
+				event = next
+			default:
+				break drain
+			}
+		}
+		if batch.Len() > 0 {
+			event.Line = batch.String()
 		}
 		return logEventMsg{channel: ch, event: event}
 	}

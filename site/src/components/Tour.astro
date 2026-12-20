@@ -1,26 +1,29 @@
 ---
 import Frame from "./Frame.astro";
 import KeyGlyph from "./KeyGlyph.astro";
-import { tour as stops, type Stop } from "../data/tour";
-
-const tour: readonly [Stop, ...Stop[]] = stops;
+import { tour } from "../data/tour";
 import { runs, unrunt } from "../lib/typeset";
+
+// Keep Drill in before the jump, so the reel advances from the failure to its logs.
+const opening = tour.find((stop) => stop.id === "next");
+if (!opening) throw new Error("Missing Next failing tour stop");
 
 // The tour window is the product itself, so on wide screens it breaks out
 // of the 1240px text column to as much as 1400px (24px from the edges), where
 // a 160-column screen reads at about 14.5px. From 1400px wide only, where the
 // break-out is a clear 56px or more a side.
+const cropRatio = Math.min(...tour.map(({ crop }) => crop.width / crop.height));
 const sizes = "(width >= 1448px) 1400px, (width >= 1400px) calc(100vw - 48px), (width >= 1368px) 1240px, calc(100vw - 2 * clamp(16px, 4.2vw, 64px))";
 ---
 
 <section id="tour" class="tour" aria-labelledby="tour-title" data-tour>
   <h2 id="tour-title" class="visually-hidden">Deep dive</h2>
 
-  <div class="tour__screen wrap">
+  <div class="tour__screen wrap" style={`--crop-ratio: ${String(cropRatio)}`}>
     {
-      tour.map((s, i) => (
-        <div class="tour__panel" role="tabpanel" id={`panel-${s.id}`} aria-labelledby={`tab-${s.id}`} hidden={i !== 0}>
-          <Frame src={s.shot} crop={s.crop} alt={s.alt} eager={i === 0} sizes={sizes} {...(s.cast ? { cast: { src: s.cast, still: s.still } } : {})} />
+      tour.map((s) => (
+        <div class="tour__panel" role="tabpanel" id={`panel-${s.id}`} aria-labelledby={`tab-${s.id}`} hidden={s !== opening}>
+          <Frame src={s.shot} crop={s.crop} alt={s.alt} eager={s === opening} sizes={sizes} {...(s.cast ? { cast: { src: s.cast, still: s.still } } : {})} />
         </div>
       ))
     }
@@ -30,15 +33,15 @@ const sizes = "(width >= 1448px) 1400px, (width >= 1400px) calc(100vw - 48px), (
     <div class="tour__bar">
       <div class="tour__keys tray" role="tablist" aria-label="Keys to try">
         {
-          tour.map((s, i) => (
+          tour.map((s) => (
             <button
               class="tour__key"
               role="tab"
               type="button"
               id={`tab-${s.id}`}
               aria-controls={`panel-${s.id}`}
-              aria-selected={i === 0 ? "true" : "false"}
-              tabindex={i === 0 ? 0 : -1}
+              aria-selected={s === opening ? "true" : "false"}
+              tabindex={s === opening ? 0 : -1}
               data-key={s.key}
               data-caption={unrunt(s.caption)}
               aria-keyshortcuts={s.key}
@@ -54,12 +57,12 @@ const sizes = "(width >= 1448px) 1400px, (width >= 1400px) calc(100vw - 48px), (
       <div class="tour__aside">
         <p class="tour__hint">
           <span class="section-name tour__name" aria-hidden="true">Deep dive</span>
-          <span class="hint--keys">Press a key, or click one.</span>
-          <span class="hint--touch">Tap a key to see that screen.</span>
+          <span class="hint--keys">Press or click a key.</span>
+          <span class="hint--touch">Tap a key.</span>
           <button class="tour__auto" type="button" data-autoplay hidden>Pause</button>
         </p>
         <p class="tour__caption" data-caption-out aria-live="polite">
-          {runs(unrunt(tour[0].caption)).map((r) => (r.term ? <i>{r.text}</i> : r.text))}
+          {runs(unrunt(opening.caption)).map((r) => (r.term ? <i>{r.text}</i> : r.text))}
         </p>
       </div>
     </div>
@@ -87,6 +90,16 @@ const sizes = "(width >= 1448px) 1400px, (width >= 1400px) calc(100vw - 48px), (
   .tour__screen {
     view-transition-name: tour-screen;
     view-transition-class: tour-swap;
+  }
+
+  /* Reserve the tallest phone crop so the keys stay under the visitor’s
+     thumb throughout the reel. Keep every recording at its native ratio. */
+  @media (width <= 640px) {
+    .tour__screen {
+      aspect-ratio: var(--crop-ratio);
+      display: grid;
+      align-items: center;
+    }
   }
 
   .tour__controls {
@@ -140,10 +153,11 @@ const sizes = "(width >= 1448px) 1400px, (width >= 1400px) calc(100vw - 48px), (
     min-height: 48px;
     padding: 5px 16px 5px 5px;
     border: 0;
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     background: transparent;
-    color: var(--fog);
+    color: var(--spray);
     font-size: var(--t-ui);
+    font-weight: var(--w-ui);
     white-space: nowrap;
     cursor: pointer;
     transition:
@@ -154,7 +168,7 @@ const sizes = "(width >= 1448px) 1400px, (width >= 1400px) calc(100vw - 48px), (
     /* Side by side, roomier, so the tray ends clearly past the text line
        below it and clear of every edge near it, never a few pixels off. */
     @media (width > 1100px) {
-      padding-right: 25px;
+      padding-right: 20px;
     }
   }
   .tour__key .cap {
@@ -167,21 +181,22 @@ const sizes = "(width >= 1448px) 1400px, (width >= 1400px) calc(100vw - 48px), (
       translate 90ms;
   }
   .tour__key:hover {
-    color: var(--spray);
+    color: var(--foam);
     background: rgb(from var(--spray) r g b / 4%);
   }
   .tour__key[aria-selected="true"] {
-    color: #fff;
-    background: rgb(from var(--spray) r g b / 7.5%);
-    box-shadow: 0 0 0 1px var(--hairline) inset;
+    color: var(--foam);
+    background: var(--shelf);
+    box-shadow: 0 0 0 1px var(--surface-edge) inset;
   }
   .tour__key[aria-selected="true"] .cap {
-    color: var(--beacon);
-    border-color: rgb(from var(--beacon) r g b / 55%);
+    color: var(--beacon-ink);
+    background: var(--beacon);
+    border-color: var(--beacon);
   }
   .tour__key:focus-visible {
     outline-offset: 1px;
-    border-radius: 12px;
+    border-radius: var(--radius-control);
   }
   .tour__key:active .cap,
   .tour__key.is-pressed .cap {
@@ -202,6 +217,8 @@ const sizes = "(width >= 1448px) 1400px, (width >= 1400px) calc(100vw - 48px), (
      stops it: a quiet text button after the hint, with a full-height hit
      area, so the reel is never the only way to read the screens. */
   .tour__auto {
+    min-height: 44px;
+    min-width: 44px;
     margin: -12px 0 -12px 1.2ch;
     padding: 12px 4px;
     border: 0;

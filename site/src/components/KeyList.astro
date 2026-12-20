@@ -77,6 +77,8 @@ const changes = [
     }
   }
   h3 {
+    color: var(--foam);
+    font-size: var(--t-body);
     padding-bottom: var(--s1);
     border-bottom: 1px solid var(--hairline);
   }
@@ -88,7 +90,7 @@ const changes = [
     --key-cols: 3;
     display: grid;
     grid-template-columns: repeat(var(--key-cols), minmax(0, 1fr));
-    gap: 4px 20px;
+    gap: 4px var(--s1);
     margin-top: var(--s1);
     font-size: var(--t-ui);
     white-space: nowrap;
@@ -101,7 +103,7 @@ const changes = [
   dl > div {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 12px;
     min-height: 48px;
   }
   dd {

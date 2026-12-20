@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/require"
 
 	"github.com/YunusAndreasson/safina/internal/k8s"
@@ -79,7 +80,7 @@ func checkPodRowCache(t *testing.T, withMetrics bool) {
 	w, h := 140, 30
 	check := func(step string) {
 		t.Helper()
-		fresh.podRows = rowCache{}
+		fresh.listRows = rowCache{}
 		want := fresh.View(c, w, h)
 		require.Equal(t, want, cached.View(c, w, h), step)
 	}
@@ -168,10 +169,83 @@ func BenchmarkTreePodCursor(b *testing.B) {
 				i = (i + 1) % 40
 				tree.cursor = i
 				if !reuse {
-					tree.podRows = rowCache{}
+					tree.listRows = rowCache{}
 				}
 				tree.View(c, 200, 50)
 			}
 		})
 	}
+}
+
+func TestWorkloadRowsMatchFreshRender(t *testing.T) {
+	c := tuictx.New(theme.Default(), keys.Default(), nil, nil)
+	t.Cleanup(c.Cancel)
+	tr := NewTree(c)
+	tr.Focused = true
+	tr.path = append(tr.path, NodeRef{Kind: k8s.KindWorkloadsFold})
+	ch := &Children{Kind: k8s.KindApp, Apps: []k8s.AppInfo{
+		{Name: "checkout", Namespace: "shop", Kind: k8s.AppKindDeployment, Ready: "2/2", Age: "2d", Health: k8s.HealthHealthy},
+		{Name: "billing", Namespace: "shop", Kind: k8s.AppKindDeployment, Ready: "1/1", Age: "1d", Health: k8s.HealthHealthy},
+	}}
+	tr.SetChildren(tr.Path(), ch)
+	check := func(w int) {
+		t.Helper()
+		got := tr.View(c, w, 24)
+		tr.listRows = rowCache{}
+		tr.rowSnapshot = nil
+		require.Equal(t, tr.View(c, w, 24), got)
+	}
+	check(140)
+	tr.cursor = 1
+	check(140)
+	ch.Apps[0].Health = k8s.HealthFailing
+	ch.Apps[0].Ready = "0/2"
+	ch.Apps[1].Namespace = "store"
+	ch.Apps[1].Name = "billing-long-generated-name-with-suffix-12345"
+	ch.Apps[1].HPA = &k8s.HPABadge{Current: 3}
+	ch.Apps[1].CPU = 23
+	tr.SetChildren(tr.Path(), ch)
+	check(140)
+	ch.Apps[1].HPA.PinnedAtMax = true
+	ch.Apps[1].HPA.Current = 4
+	tr.SetChildren(tr.Path(), ch)
+	check(140)
+	tr.healthPulse = nil
+	check(140)
+	check(50)
+	tr.Focused = false
+	check(50)
+	check(200)
+}
+
+func TestPodColumnsTrackPublishedDataAndFilter(t *testing.T) {
+	c := tuictx.New(theme.Default(), keys.Default(), nil, nil)
+	t.Cleanup(c.Cancel)
+	tr := NewTree(c)
+	ch := &Children{Kind: k8s.KindPod, Pods: []k8s.PodInfo{
+		{Name: "api", Namespace: "shop"}, {Name: "worker", Namespace: "shop"},
+	}}
+	tr.SetChildren(tr.Path(), ch)
+	before := tr.View(c, 180, 25)
+	for _, label := range []string{"NODE", "CPU", "RST"} {
+		require.NotContains(t, before, label)
+	}
+	ch.Pods[1].Namespace = "other"
+	ch.Pods[1].NodeName = "node-123"
+	ch.Pods[1].CPU = 1
+	ch.Pods[1].Restarts = 3
+	tr.SetChildren(tr.Path(), ch)
+	after := tr.View(c, 180, 25)
+	for _, label := range []string{"NODE", "CPU", "RST", "node-123"} {
+		require.Contains(t, after, label)
+	}
+	tr.filter.Open()
+	tr.filter.Update(tea.PasteMsg{Content: "api"})
+	tr.filter.Close()
+	filtered := tr.View(c, 180, 25)
+	for _, label := range []string{"NODE", "CPU", "RST"} {
+		require.NotContains(t, filtered, label)
+	}
+	tr.filter.Clear()
+	require.Equal(t, after, tr.View(c, 180, 25))
 }

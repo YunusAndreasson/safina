@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -591,4 +592,52 @@ func TestHandleScaleInputRejectsIntegerOverflow(t *testing.T) {
 			assert.Equal(t, input, m.scaleInput.Value())
 		})
 	}
+}
+
+func readLogEvent(t *testing.T, cmd tea.Cmd) logEventMsg {
+	t.Helper()
+	require.NotNil(t, cmd)
+	msg := cmd()
+	event, ok := msg.(logEventMsg)
+	require.True(t, ok, "unexpected log message type %T", msg)
+	return event
+}
+
+func TestNextLogLineBatchesReadyReads(t *testing.T) {
+	for _, terminal := range []k8s.PodLogEvent{{Done: true}, {Err: context.Canceled}, {Done: true, Err: context.Canceled}} {
+		m := setupModel()
+		ch := make(chan k8s.PodLogEvent, logBatchSize+3)
+		m.logCh = ch
+		for range logBatchSize {
+			ch <- k8s.PodLogEvent{Line: "x"}
+		}
+		ch <- k8s.PodLogEvent{Line: "\ncaf\xc3"}
+		ch <- k8s.PodLogEvent{Line: "\xa9"}
+		ch <- terminal
+		msg := readLogEvent(t, m.nextLogLine())
+		require.Len(t, msg.event.Line, logBatchSize)
+		_, next := m.Update(msg)
+		require.NotNil(t, next)
+		last := readLogEvent(t, next)
+		require.Equal(t, terminal.Err, last.event.Err)
+		require.Equal(t, terminal.Done, last.event.Done)
+		_, next = m.Update(last)
+		require.Nil(t, next)
+		require.Equal(t, []string{strings.Repeat("x", logBatchSize), "café"}, m.logs.Lines())
+	}
+}
+
+func TestNextLogLineQuietAndClosed(t *testing.T) {
+	m := setupModel()
+	ch := make(chan k8s.PodLogEvent, 1)
+	m.logCh = ch
+	ch <- k8s.PodLogEvent{Line: "partial"}
+	require.Equal(t, k8s.PodLogEvent{Line: "partial"}, readLogEvent(t, m.nextLogLine()).event)
+	ch <- k8s.PodLogEvent{Line: "final"}
+	close(ch)
+	msg := readLogEvent(t, m.nextLogLine())
+	require.Equal(t, k8s.PodLogEvent{Line: "final", Done: true}, msg.event)
+	m.logCh = make(chan k8s.PodLogEvent)
+	m.Update(msg)
+	require.Empty(t, m.logs.Lines())
 }

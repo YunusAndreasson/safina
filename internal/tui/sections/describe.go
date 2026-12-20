@@ -115,8 +115,9 @@ func (s *Describe) YankPayload() string {
 // SetYAML hands the loaded manifest (or error) to the modal.
 func (s *Describe) SetYAML(yaml string, err error) {
 	s.yaml = yaml
-	s.lines = strings.Split(strings.TrimRight(yaml, "\n"), "\n")
-	s.highlighted = strings.Split(components.HighlightYAML(strings.Join(s.lines, "\n"), s.theme), "\n")
+	content := strings.TrimRight(yaml, "\n")
+	s.lines = strings.Split(content, "\n")
+	s.highlighted = strings.Split(components.HighlightYAML(content, s.theme), "\n")
 	s.loading = false
 	s.err = err
 	s.recomputeFilter()
@@ -221,14 +222,11 @@ func (s *Describe) refreshContent() {
 	if s.theme == nil {
 		return
 	}
-	var b strings.Builder
+	lines := make([]string, len(s.filtered))
 	for n, idx := range s.filtered {
-		if n > 0 {
-			b.WriteByte('\n')
-		}
-		b.WriteString(s.highlighted[idx])
+		lines[n] = s.highlighted[idx]
 	}
-	s.vp.SetContent(b.String())
+	s.vp.SetContentLines(lines)
 }
 
 func (s *Describe) Update(msg tea.Msg, c *tuictx.Ctx) (tea.Cmd, bool) {
@@ -317,7 +315,7 @@ func (s *Describe) viewportBlock(c *tuictx.Ctx) string {
 	default:
 		st.Loaded = true
 	}
-	return components.CenteredViewportBlock(c.Theme, c.SpinnerView(), s.vp, st)
+	return components.CenteredViewportBlock(c.Theme, c.SpinnerView, s.vp, st)
 }
 
 // Indicators is the YAML's state for the right end of the tab rule.

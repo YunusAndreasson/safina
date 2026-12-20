@@ -7,6 +7,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/YunusAndreasson/safina/internal/tui/theme"
 	"github.com/YunusAndreasson/safina/internal/tui/tuictx"
 	"github.com/stretchr/testify/require"
@@ -103,7 +104,7 @@ func TestLogsRetentionKeepsPausedScrollAnchorWhenOldRowsExpire(t *testing.T) {
 		fmt.Fprintf(&initial, "INFO record-%d\n", n)
 	}
 	l.Append(initial.String())
-	l.follow = false
+	l.Update(tea.KeyPressMsg{Code: 'f', Text: "f"}, &tuictx.Ctx{})
 	l.vp.SetYOffset(3000)
 	before := strings.Split(l.vp.View(), "\n")[0]
 	l.Append(strings.Repeat("INFO new record\n", 2000))

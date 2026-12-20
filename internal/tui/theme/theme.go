@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/YunusAndreasson/safina/internal/tui/textw"
 )
@@ -187,8 +188,7 @@ func (t *Theme) StatusGlyph(s string, maxW int, bg lipgloss.Style) string {
 		if labelW < 2 {
 			return dot
 		}
-		rs := []rune(label)
-		label = string(rs[:labelW-1]) + "…"
+		label = ansi.Truncate(label, labelW, "…")
 	}
 	return dot + bg.Render(" ") + fg.Render(label)
 }

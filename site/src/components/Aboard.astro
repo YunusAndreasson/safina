@@ -6,32 +6,32 @@ const items: { name: string; keys: string[]; text: string }[] = [
   {
     name: "Shell anywhere",
     keys: ["s"],
-    text: "A shell in any container. If the image doesn’t have one, safina asks before adding a debug container that does.",
+    text: "If the image has no shell, press Enter to approve a debug container or Esc to cancel.",
   },
   {
     name: "Forward list",
     keys: ["Ctrl", "F"],
-    text: "All your port-forwards in one list, so none of them keeps running in a terminal tab you forgot about.",
+    text: "Check active port-forwards and stop any you no longer need.",
   },
   {
     name: "Quick switch",
     keys: ["Ctrl", "K"],
-    text: "Switch clusters without quitting safina. It leaves kubectl’s current context alone, so your other terminals stay where you left them.",
+    text: "Switch clusters without changing kubectl’s current context in other terminals.",
   },
   {
     name: "Jump search",
     keys: [":"],
-    text: "Type part of a name to jump to anything safina has loaded, or to a view like the Logbook.",
+    text: "Type part of a name to open a loaded resource or a view such as the Logbook.",
   },
   {
     name: "Copy over SSH",
     keys: ["y"],
-    text: "The selection, the YAML or the logs go to your own clipboard, even when safina runs on a box you SSHed into.",
+    text: "Copy YAML and logs over SSH to your local clipboard. Your terminal must support OSC 52.",
   },
   {
     name: "Beacon",
     keys: [],
-    text: "If your terminal shows tab status, safina’s tab tells you when the model is answering or a write is waiting for your yes, so you can work in another tab.",
+    text: "In supported terminals, the tab shows when Chat is answering or a write needs approval.",
   },
 ];
 ---
@@ -99,10 +99,9 @@ const items: { name: string; keys: string[]; text: string }[] = [
   /* The feature names' hull lettering (Feature.astro), at the size of a
      label. */
   .aboard__name {
-    font-size: var(--t-ui);
-    font-weight: 400;
-    font-stretch: 125%;
-    letter-spacing: 0.08em;
+    font-size: var(--t-body);
+    font-weight: var(--w-ui);
+    font-stretch: 108%;
     color: var(--foam);
   }
   .aboard__keys {
@@ -115,9 +114,9 @@ const items: { name: string; keys: string[]; text: string }[] = [
   }
   dd {
     max-width: 52ch;
-    margin: var(--s1) 0 0;
+    margin: 0.5em 0 0;
     color: var(--spray);
-    font-size: var(--t-small);
+    font-size: 1rem;
     line-height: 1.55;
     text-wrap: pretty;
   }

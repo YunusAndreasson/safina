@@ -39,7 +39,8 @@ func (c *rowCache) get(th *theme.Theme, key string, render func() string) string
 
 // endFrame drops rows the frame just drawn did not use.
 func (c *rowCache) endFrame() {
-	c.prev, c.next = c.next, nil
+	clear(c.prev)
+	c.prev, c.next = c.next, c.prev
 }
 
 // rowKey joins a row's inputs with a separator no input contains.
