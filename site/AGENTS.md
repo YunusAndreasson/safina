@@ -83,13 +83,11 @@ cue. A visitor should feel it and not be able to point at it.
     sequence; more would make a mood board, so the space between sections
     stays black.
 13. **Fixed running time.** Measured by `scripts/frames.mjs` with every
-    section laid out (Nov 2026, with the recordings' keys, the Metrics
-    stop, the hero without buttons, the 160-column shoot, and Speed in
-    place of the feature table with the reference lists across both
-    lines, and the step after Get safina's downloads, the user's call:
-    10 screens at 1440×900 with Install at 8.8; 13.5 on a 390×844 phone;
-    9.9 and 13.6 in Gecko before that step, not yet re-measured). Figures before Nov 2026 under-counted: off-screen features were
-    measured at their 900px placeholder. A new section costs a cut or a merge
+    section laid out in December 2026, opening on Next failing and
+    reserving the tallest phone crop for the tour. Chromium and Zen both
+    measured 9.9 screens at 1440×900 with Install at 8.5 and 13.2 screens
+    at 390×844. Before November 2026 the measurements
+    used a 900px placeholder for off-screen features and under-counted them. A new section costs a cut or a merge
     somewhere else.
 14. **Don't copy the mix.** Nolan lets the score bury the dialogue. Here words
     always win: body text at 4.5:1 or better, no grade that swallows a word,
@@ -99,7 +97,7 @@ cue. A visitor should feel it and not be able to point at it.
 
 | Act | Sections, in order | Job |
 | --- | --- | --- |
-| I. Night falls | Opening, Deep dive (the tour) | The promise (tagline), then the incident seen: the red 0/2, `n` to it, the crash caught live, the back-off, the hot pods and their CPU |
+| I. Night falls | Opening, Deep dive (the tour) | The promise (tagline), then the incident seen: the red 0/2 selected by `n`, the crash caught live, the back-off, the hot pods and their CPU |
 | II. The watch | Chat, Barbarossa mode, Logbook | The diagnosis, the held breath (the red diff), what's still there in the morning |
 | III. First light | Interlude, Speed, Also on board, Fair questions, Get safina, footer | The storm passing as the fix lands, the proof of the hero's speed claim, the cross-examination with limits admitted (k9s's wins in "Why not k9s?"), then calm water and the promise kept |
 
@@ -110,8 +108,10 @@ The cast lives in `scripts/demo-manifests.yaml`; the shoot order in README
 from 10:59 to 11:17 UTC on 8 Nov 2026 in a 160×37 terminal, recorded whole; every still and
 every recording on the page comes from it. The incident: `ledger-api` is 0/2 because its
 `DATABASE_URL` names `ledger-db-primary`, a host that doesn't resolve. The
-first frame rests on `ledger-db`, healthy two rows below, the name the diff
-ends on. `n` jumps to `ledger-api`, Enter goes into its pods, and `l` catches
+opening rests on Next failing (`n`), with `ledger-api` selected and the healthy
+`ledger-db` two rows below, the name the diff ends on. Drill in still shows
+the overview before the jump. The reel goes straight from Next failing to
+Logs, where Enter goes into the pods and `l` catches
 one crashing live (the shoot waits for its container to start): the failed
 lookup and the panic, four seconds in. Its events show the back-off, Hot
 pods puts `settlement-worker` on top and `m` shows its CPU over fifteen
@@ -133,10 +133,6 @@ existing shots as references when generating a new one
 Known breaks, found by `screening-the-site`. Fix each on the next re-shoot or
 once the user decides, then delete its line:
 
-- **The first frame still reads against the lede.** Two blind readers saw
-  the cursor on healthy `ledger-db` under "It jumps to what's broken"; the
-  setup for the diff is invisible on a first look. Starting the tour on `n`
-  (Next failing) would open on the jump itself. Structure, so the user's call.
 - **The fix ends with the Inspector still saying Unavailable.** In the
   Nov 2026 build, the Deployment's Inspector header stays "Unavailable"
   after the row and the Logbook reach 2/2 ready; the recording's last frame
@@ -154,10 +150,10 @@ layout signatures or assets.
 | Say what it is, for whom, with the real product on the first screen at 1440×900 and 390×844 | Yes: tagline, lede, the window's peek (`--peek`). Keep it. |
 | One obvious next step | Get safina, the bar's one filled button, in place from the first frame (the hero has none; on wide screens it ends on the install line itself; the nav's words follow Jakob's law, README §Voice), with a plain GitHub link to the repo beside it, as on every open-source tool's bar. A one-line install on Linux (since v0.1.0) and macOS (since v0.3.0) (`public/install.sh`, README §Releases). Still to come: a package manager, which also changes the FAQ's "Why not k9s?" |
 | Let you try the product | The Deep dive, the keyboard tour |
-| Proof that checks out | Today Speed (from `make versus`, reproducible from the repo) and Fair questions, both checked against code. The public repo, release notes and version (v0.3.0, Nov 2026). Never invented quotes, logos, user counts, stars or benchmarks, and no real star count either until there are stars worth showing (the user's call, Nov 2026) |
+| Proof that checks out | Today Speed (from `make versus`, reproducible from the repo) and Fair questions, both checked against code. The public repo, release notes and version (v0.4.0). The benchmark covers safina v0.3.0 and k9s v0.51.0. Never invented quotes, logos, user counts, stars or benchmarks, and no real star count either until there are stars worth showing (the user's call, Nov 2026) |
 | Load fast | Readable with no JavaScript, CLS 0, first load about 431 KB on desktop and 203 KB on a phone (Nov 2026, Chromium), before the 10 KB (gzipped) beacon of Cloudflare Web Analytics, which is cookieless and stores no personal data (the user's call, Nov 2026, in `src/layouts/Base.astro`). The recordings' player (about 114 KB of script, 80 KB of font and 38 KB of casts, gzipped) loads only once the visitor scrolls in or reaches for a key; the deep dive's reel starts only once its keys are on screen. Growth needs a reason the user agreed to |
 | Accessible | WCAG 2.2 AA: contrast, focus, keyboard, alt text that says what each screen shows |
-| Look current | Dated notes (k9s "as of v0.51.0") get rechecked; a changelog once there are releases |
+| Look current | Check the FAQ against current k9s releases (last reviewed at v0.60.0). Keep the measured versions in Speed. |
 
 ## How to work here
 

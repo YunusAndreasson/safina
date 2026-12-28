@@ -2,21 +2,18 @@
 // What an engineer asks before installing a tool that touches production,
 // answered the way a colleague would: plainly, with the limits included.
 // Every answer is checked against the code; change one only with it.
-// "Why not k9s?" is checked against the k9s README, k9scli.io and its latest
-// release (v0.51.0, June 2026); recheck it when k9s ships. Its wins stay in:
-// they're what make the Speed section's numbers believable. k9s's Ctrl-K
-// kill has no confirmation, and it lists every resource type by default
-// where safina shows six groups.
+// Rechecked the k9s feature comparison against its README and k9scli.io
+// at v0.60.0. Speed keeps the version that was actually measured.
 
 // The real `history` block of ~/.safina/config.yaml, with its defaults
 // (internal/history/store.go): config shown as it is, which an engineer
-// trusts more than a sentence about it. Kept to 42 columns so it fits a phone.
+// trusts more than a sentence about it. Kept to 38 columns so it fits a phone.
 const config = `history:
   actionDays: 90    # writes
-  evidenceDays: 14  # logs and events read
-  redactPatterns:   # on top of the built-ins
+  evidenceDays: 14  # logs and events
+  redactPatterns:   # extra patterns
     - 'customer-[0-9]+'
-  enabled: true     # false turns it off`;
+  enabled: true     # false to disable`;
 const lines = config.split("\n").map((line) => {
   const at = line.indexOf("#");
   return at < 0 ? { code: line, note: "" } : { code: line.slice(0, at), note: line.slice(at) };
@@ -34,25 +31,24 @@ const lines = config.split("\n").map((line) => {
       <div class="question" id="why-not-k9s">
         <h3><a class="question__link" href="#why-not-k9s">Why not k9s?</a></h3>
         <div class="answer">
-          They read the same kubeconfig, so you can run both side by side. k9s shows every resource type by default,
-          where safina shows six groups and you add the rest. k9s also has a read-only mode, plugins and skins, Windows
-          builds and package-manager installs, none of which safina has&nbsp;yet.
+          Both tools use your kubeconfig. Safina starts with Workloads and six resource types. You can add more.
+          Choose k9s if you need read-only mode, plugins, skins, Windows support or a package&nbsp;manager.
         </div>
       </div>
       <div class="question" id="what-does-the-model-see">
         <h3><a class="question__link" href="#what-does-the-model-see">What does the model see?</a></h3>
         <div class="answer">
-          Chat sends names, status and numbers for what you’ve selected and your recent Logbook entries for it,
-          plus logs when you attach them. Through safina’s MCP server, an agent reads logs on its own, up to 200 lines at a time.
-          Neither ever sees a Secret’s data. Apart from the model, safina talks only to your&nbsp;clusters.
+          Chat sends the resource name, namespace, cluster and available status details. It includes a summary of recent
+          Logbook activity unless you attach an entry instead. An MCP agent can request logs directly, up to
+          200 lines per request with a 16&nbsp;KiB cap. Safina excludes Kubernetes Secret values, but logs can contain
+          sensitive&nbsp;data.
         </div>
       </div>
       <div class="question" id="can-the-model-change-my-cluster">
         <h3><a class="question__link" href="#can-the-model-change-my-cluster">Can the model change my cluster?</a></h3>
         <div class="answer">
-          Not through safina. Chat gives it text to read, not keys, and over MCP it can only propose a change,
-          which waits until you approve it. If you’ve already let your agent run kubectl without asking, safina
-          can’t take that&nbsp;back.
+          Chat can suggest changes but can’t apply them. An MCP agent needs your approval for each change through safina.
+          Safina can’t restrict an agent’s separate access to <code>kubectl</code>.
         </div>
       </div>
       </div>
@@ -60,23 +56,23 @@ const lines = config.split("\n").map((line) => {
       <div class="question" id="what-does-it-leave-on-my-machine">
         <h3><a class="question__link" href="#what-does-it-leave-on-my-machine">What does it leave on my machine?</a></h3>
         <div class="answer">
-          Everything it keeps is under <code>~/.safina</code>, and the Logbook keeps it as long as its config says:
+          Safina stores its files in <code>~/.safina</code>. This <code>config.yaml</code> example shows the default Logbook retention periods and a custom redaction&nbsp;rule.
           <pre class="config"><code>{lines.map((l, i) => <>{l.code}{l.note && <span class="config__note">{l.note}</span>}{i < lines.length - 1 && "\n"}</>)}</code></pre>
-          An agent’s MCP sessions and proposals stay until you delete them. The <code>claude</code> CLI keeps chat conversations
-          under <code>~/.claude</code>, like its other&nbsp;sessions.
+          MCP sessions and proposals stay until you delete them. The <code>claude</code> CLI stores
+          conversations in <code>~/.claude</code>.
         </div>
       </div>
       <div class="question" id="what-does-it-cost">
         <h3><a class="question__link" href="#what-does-it-cost">What does it cost?</a></h3>
         <div class="answer">
-          Nothing. It’s MIT-licensed. Chat runs on your own&nbsp;subscription.
+          Safina is free under the MIT license. Chat uses your own&nbsp;subscription.
         </div>
       </div>
       <div class="question" id="what-does-onboarding-the-team-take">
-        <h3><a class="question__link" href="#what-does-onboarding-the-team-take">What does onboarding the team take?</a></h3>
+        <h3><a class="question__link" href="#what-does-onboarding-the-team-take">How does my team get started?</a></h3>
         <div class="answer">
-          A binary on each laptop. Nobody needs an account, and everyone works through their own kubeconfig.
-          Logbooks stay personal; export one for the team’s&nbsp;postmortem.
+          Each person installs safina and uses their own kubeconfig. You don’t need a safina account.
+          To share an incident, export the Logbook&nbsp;timeline.
         </div>
       </div>
       </div>
@@ -121,7 +117,7 @@ const lines = config.split("\n").map((line) => {
   /* Padding on an inline link moves no line, so it only grows the target
      to 44px on a phone. */
   .question__link {
-    padding-block: 0.5em;
+    padding-block: 0.6em;
     color: inherit;
     text-decoration: none;
   }
@@ -158,12 +154,12 @@ const lines = config.split("\n").map((line) => {
      (--t-h3), so a scan down the list reads the questions alone; the
      answer is in the body ink. */
   .answer {
-    margin-top: 0.5em;
+    margin-top: 0.65em;
     color: var(--spray);
     text-wrap: pretty;
   }
   /* Config as the terminal shows it, on the terminal's own ground like the
-     install command; comments in the quiet ink (5.5:1 on that ground). */
+     install command; comments in the quiet ink. */
   .config {
     margin: var(--s1) 0;
     /* The install command's inset, so the page's two code blocks start
@@ -174,7 +170,7 @@ const lines = config.split("\n").map((line) => {
     background: var(--tn-bg);
     box-shadow: 0 0 0 1px rgb(from var(--tn-fg) r g b / 11%);
     font-family: var(--mono);
-    /* 42 columns plus padding fit a 390px phone's column at 3.25vw. */
+    /* 38 columns plus padding fit a 390px phone's column at 3.25vw. */
     font-size: min(0.8125rem, 3.25vw);
     line-height: 1.7;
     color: var(--tn-fg);

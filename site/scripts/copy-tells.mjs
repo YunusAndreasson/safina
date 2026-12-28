@@ -57,11 +57,12 @@ const EXTRACT = `(() => {
   add("description", document.head, meta('meta[name="description"]'));
   add("og-alt", document.head, meta('meta[property="og:image:alt"]'));
   // One pass in document order, so captions and alt text sit in their sections.
-  for (const el of document.body.querySelectorAll("h1, h2, h3, p, li, dt, dd, th, figcaption, button, a, img[alt]")) {
+  for (const el of document.body.querySelectorAll("h1, h2, h3, p, li, dt, dd, th, figcaption, button, a, img[alt], .answer")) {
     if (el.closest("pre, script, style, template")) continue;
     if (el.matches("img")) { add("alt", el, el.alt); continue; }
-    if (el.matches("a") && el.closest("p, li, dd, dt, h1, h2, h3, th")) continue;
+    if (el.matches("a") && el.closest("p, li, dd, dt, h1, h2, h3, th, .answer")) continue;
     if (el.querySelector("p, li, dd, dt, h1, h2, h3")) continue;
+    if (el.matches(".answer")) { add("answer", el, textOf(el)); continue; }
     add(el.matches(".section-name") ? "name" : el.tagName.toLowerCase(), el, textOf(el));
     if (el.dataset.caption) add("caption", el, el.dataset.caption);
   }
@@ -110,7 +111,7 @@ const EXTRACT = `(() => {
 })()`;
 
 // ─── what to look for ────────────────────────────────────────────────────────
-const PROSE = new Set(["p", "li", "dd", "caption", "description"]);
+const PROSE = new Set(["p", "li", "dd", "caption", "description", "answer"]);
 const HEADINGS = new Set(["h1", "h2", "h3", "name"]);
 
 const STOCK = new RegExp(
