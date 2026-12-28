@@ -8,7 +8,7 @@ overrides:
   css-what: ^8.1.0
   domutils: ^4.1.2
 
-# wrangler (the deploy, `pnpm ship`) brings esbuild and workerd, which ship
+# wrangler (the local asset server in `pnpm ship:dry`) brings esbuild and workerd, which ship
 # their native binaries through install scripts.
 allowBuilds:
   esbuild: true

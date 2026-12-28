@@ -1,32 +1,34 @@
 #!/usr/bin/env node
 // `pnpm ship`: puts dist/ live on safina.run, the Cloudflare Worker named in
-// wrangler.jsonc, checks that the domain serves exactly this build, and
+// cloudflare.config.ts, checks that the domain serves exactly this build, and
 // rolls back to the previous version if it doesn't. CI runs it on every push to
 // main (.github/workflows/deploy-site.yml), after `pnpm verify` has built
-// dist/. Locally it uses wrangler's login; in CI, CLOUDFLARE_API_TOKEN and
+// dist/. Locally it uses cf's login; in CI, CLOUDFLARE_API_TOKEN and
 // CLOUDFLARE_ACCOUNT_ID.
 //
-// `pnpm ship --dry-run`: everything except the upload. wrangler validates the
-// upload, then serves dist/ through Cloudflare's own asset server
-// (`wrangler dev`) and the same checks run against it. Needs no login.
+// `pnpm ship --dry-run`: everything except the upload. cf validates the
+// upload, then Cloudflare's own asset server serves dist/ and the same checks
+// run against it. That server comes from `wrangler dev`, because `cf dev`
+// starts Astro's. Needs no login.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import ts from "typescript";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = path.join(ROOT, "dist");
+const CONFIG = "cloudflare.config.ts";
+const CF = path.join(ROOT, "node_modules/.bin/cf");
 const WRANGLER = path.join(ROOT, "node_modules/.bin/wrangler");
 // Constants, never arguments: the one Worker this site may replace, and the
 // one domain it serves.
 const WORKER = "safina-site";
 const DOMAIN = "safina.run";
 const LIVE = `https://${DOMAIN}`;
-// How wrangler lists the custom domain among a deploy's targets.
+// How cf lists the custom domain among a deploy's targets.
 const LIVE_TARGET = /^(https:\/\/)?safina\.run(\/?\*?| \(custom domain\))$/;
 
 const args = process.argv.slice(2);
@@ -41,27 +43,35 @@ const fail = (message) => {
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const wrangler = (argv, opts = {}) =>
-  spawnSync(WRANGLER, argv, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "inherit", "inherit"], ...opts });
+const cf = (argv, opts = {}) => spawnSync(CF, argv, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "inherit", "inherit"], ...opts });
 
-/** wrangler.jsonc as wrangler reads it, comments and all, checked before anything uses it. */
-function guard() {
-  const file = path.join(ROOT, "wrangler.jsonc");
-  const { config, error } = ts.parseConfigFileTextToJson(file, fs.readFileSync(file, "utf8"));
-  if (error || !config) fail("wrangler.jsonc doesn't parse.");
-  if (config.name !== WORKER) fail(`wrangler.jsonc names "${config.name}". Only ${WORKER} may ship from here.`);
-  if (config.main) fail("wrangler.jsonc sets `main`. The site is static files only; a Worker script needs a decision first.");
-  // A deploy without the route would detach the live domain; any other route would claim one.
-  const routes = config.routes ?? [];
-  const only = routes.length === 1 && routes[0]?.pattern === DOMAIN && routes[0]?.custom_domain === true && Object.keys(routes[0]).length === 2;
-  if (config.route || !only) fail(`wrangler.jsonc must route exactly ${DOMAIN}, as a custom domain, and nothing else.`);
+const plain = (value) => value !== null && typeof value === "object" && !Array.isArray(value) && typeof value.then !== "function";
+
+/** cloudflare.config.ts as cf loads it, checked before anything uses it. */
+async function guard() {
+  let config;
+  try {
+    config = (await import(pathToFileURL(path.join(ROOT, CONFIG)).href)).default;
+  } catch (error) {
+    fail(`${CONFIG} doesn't load: ${String(error?.message ?? error).split("\n")[0]}`);
+  }
+  // A function could answer cf with another name or domain than it answers here.
+  if (!plain(config) || !plain(config.worker)) fail(`${CONFIG} must export one plain object with a plain \`worker\`, never a function or a promise.`);
+  const { worker } = config;
+  if (worker.name !== WORKER) fail(`${CONFIG} names "${worker.name}". Only ${WORKER} may ship from here.`);
+  if (worker.entrypoint) fail(`${CONFIG} sets \`entrypoint\`. The site is static files only; a Worker script needs a decision first.`);
+  // A deploy without the domain would detach it; any other would claim one.
+  if (JSON.stringify(worker.domains) !== JSON.stringify([DOMAIN])) fail(`${CONFIG} must attach exactly ${DOMAIN}, and nothing else.`);
   // The live domain is the only copy, so nothing else can be indexed or drift.
-  if (config.workers_dev !== false || config.preview_urls !== false) fail("wrangler.jsonc must keep workers.dev and preview URLs off.");
-  if (config.assets?.directory !== "./dist") fail(`wrangler.jsonc serves "${config.assets?.directory}", not ./dist.`);
+  if (worker.workersDev !== false || worker.previewUrls !== false) fail(`${CONFIG} must keep workers.dev and preview URLs off.`);
+  // Routes, bindings and other Workers all come in as further keys.
+  const known = ["name", "compatibilityDate", "assets", "domains", "workersDev", "previewUrls"];
+  const extra = [...Object.keys(config).filter((key) => key !== "worker"), ...Object.keys(worker).filter((key) => !known.includes(key))];
+  if (extra.length > 0) fail(`${CONFIG} also sets ${extra.join(", ")}. Static files need none of that; decide first, then allow it here.`);
   for (const name of ["index.html", "404.html", "_headers", "install.sh"]) {
     if (!fs.existsSync(path.join(DIST, name))) fail(`dist/${name} is missing. Run \`pnpm verify\` first, which builds dist/.`);
   }
-  log("guard", `wrangler.jsonc names ${WORKER}, static files only, on ${DOMAIN} alone; dist/ is built`);
+  log("guard", `${CONFIG} names ${WORKER}, static files only, on ${DOMAIN} alone; dist/ is built`);
 }
 
 /** One file of each kind the checks below need, from this build. */
@@ -147,29 +157,50 @@ const freePort = () =>
     });
   });
 
-async function dry() {
-  const outdir = fs.mkdtempSync(path.join(os.tmpdir(), "safina-ship-"));
+/**
+ * `cf deploy ./dist`, and cf's own record of what it did, or null if it failed.
+ * cf shares wrangler's deploy code and writes that record to the file this
+ * variable names, but its docs don't list the variable: rehearse() proves that
+ * it still works before every upload.
+ */
+function deploy(argv, env = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "safina-ship-"));
+  const output = path.join(dir, "out.ndjson");
   try {
-    if (wrangler(["deploy", "--dry-run", "--outdir", outdir]).status !== 0) fail("wrangler deploy --dry-run failed.");
+    const result = cf(["deploy", "./dist", ...argv], { env: { ...process.env, ...env, WRANGLER_OUTPUT_FILE_PATH: output } });
+    if (result.status !== 0) return null;
+    const lines = fs.existsSync(output) ? fs.readFileSync(output, "utf8").trim().split("\n").filter(Boolean) : [];
+    return lines.map((line) => JSON.parse(line)).findLast((line) => line.type === "deploy") ?? {};
   } finally {
-    fs.rmSync(outdir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
   }
-  log("upload", "wrangler accepts the config and the files (dry run, nothing sent)");
+}
+
+/** The deploy as a dry run, with a made-up token and an API address nobody answers on, so it can't upload even if the flag were ignored. */
+function rehearse() {
+  const plan = deploy(["--dry-run"], { CLOUDFLARE_API_BASE_URL: "http://127.0.0.1:9", CLOUDFLARE_API_TOKEN: "rehearsal", CLOUDFLARE_ACCOUNT_ID: "rehearsal" });
+  if (!plan) fail("cf deploy --dry-run failed.");
+  if (plan.worker_name !== WORKER) fail(`cf would deploy "${plan.worker_name}", not ${WORKER}. Look for a variable that overrides the name.`);
+  log("rehearsal", "cf accepts the config and the files (dry run, nothing sent)");
+}
+
+async function dry() {
+  rehearse();
 
   const port = await freePort();
   // The asset server matches _headers' host rules against this, so the local
   // run is checked as the live domain is served.
-  const dev = spawn(WRANGLER, ["dev", "--ip", "127.0.0.1", "--port", String(port), "--local-upstream", DOMAIN, "--show-interactive-dev-session=false", "--log-level", "warn"], { cwd: ROOT, stdio: ["ignore", "inherit", "inherit"] });
+  const dev = spawn(WRANGLER, ["dev", "--experimental-new-config", "--assets", "./dist", "--ip", "127.0.0.1", "--port", String(port), "--local-upstream", DOMAIN, "--show-interactive-dev-session=false", "--log-level", "warn"], { cwd: ROOT, stdio: ["ignore", "inherit", "inherit"] });
   const origin = `http://127.0.0.1:${port}`;
   try {
     const deadline = Date.now() + 60_000;
     for (;;) {
-      if (dev.exitCode !== null) fail(`wrangler dev exited with ${dev.exitCode}.`);
+      if (dev.exitCode !== null) fail(`The local asset server exited with ${dev.exitCode}.`);
       try {
         await fetch(origin);
         break;
       } catch {
-        if (Date.now() > deadline) fail("wrangler dev didn't answer within a minute.");
+        if (Date.now() > deadline) fail("The local asset server didn't answer within a minute.");
         await sleep(500);
       }
     }
@@ -183,14 +214,33 @@ async function dry() {
 
 /** What's live now, to roll back to. null before the first deploy. */
 function current() {
-  const result = wrangler(["deployments", "status", "--name", WORKER, "--json"], { stdio: ["ignore", "pipe", "pipe"] });
+  const result = cf(["workers", "deployments", "list", "--worker", WORKER], { stdio: ["ignore", "pipe", "pipe"] });
   if (result.status !== 0) {
-    if (/code: 10007/.test(result.stderr)) return null;
-    fail(`wrangler deployments status failed:\n${result.stderr}`);
+    if (/"code":\s*10007\b/.test(result.stdout + result.stderr)) return null;
+    fail(`cf workers deployments list failed:\n${result.stderr || result.stdout}`);
   }
-  const version = JSON.parse(result.stdout).versions?.find((v) => v.percentage === 100)?.version_id;
+  // The newest deployment is the one that takes the traffic.
+  const version = JSON.parse(result.stdout).deployments?.[0]?.versions?.find((v) => v.percentage === 100)?.version_id;
   if (!version) fail("The live deployment isn't one version at 100%, so there's no single version to roll back to. Look in the dashboard first.");
   return version;
+}
+
+/** cf has no rollback command: sending all traffic to an old version is what wrangler's did. */
+const rollbackCommand = (version, reason) => [
+  "workers", "deployments", "create", "--worker", WORKER,
+  "--body", JSON.stringify({ strategy: "percentage", versions: [{ version_id: version, percentage: 100 }], annotations: { "workers/message": reason } }),
+];
+
+/** True only when Cloudflare's answer names that version, alone and at 100%. The answer isn't printed: it holds the account's email. */
+function rollBack(version, reason) {
+  const result = cf(rollbackCommand(version, reason), { stdio: ["ignore", "pipe", "inherit"] });
+  if (result.status !== 0) return false;
+  try {
+    const { versions } = JSON.parse(result.stdout);
+    return versions.length === 1 && versions[0].version_id === version && versions[0].percentage === 100;
+  } catch {
+    return false;
+  }
 }
 
 function commit() {
@@ -201,24 +251,16 @@ function commit() {
 }
 
 async function live() {
+  rehearse();
   const previous = current();
   log("live", previous ? `${WORKER} serves version ${previous}` : `${WORKER} doesn't exist yet; this is its first deploy`);
 
   const { head, dirty, subject } = commit();
   const message = `${head}${dirty ? " plus uncommitted changes" : ""}: ${subject}`.slice(0, 100);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "safina-ship-"));
-  const output = path.join(dir, "out.ndjson");
-  let deployed;
-  try {
-    const result = wrangler(["deploy", "--message", message], { env: { ...process.env, WRANGLER_OUTPUT_FILE_PATH: output } });
-    if (result.status !== 0) fail("wrangler deploy failed. Nothing can be assumed live; the previous version should still be serving.");
-    const lines = fs.existsSync(output) ? fs.readFileSync(output, "utf8").trim().split("\n") : [];
-    deployed = lines.map((line) => JSON.parse(line)).findLast((line) => line.type === "deploy");
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-  if (!deployed) fail("wrangler deploy reported no deployment.");
-  if (deployed.worker_name !== WORKER) fail(`wrangler deployed "${deployed.worker_name}", not ${WORKER}.`);
+  const deployed = deploy(["--message", message]);
+  if (!deployed) fail("cf deploy failed. Nothing can be assumed live; the previous version should still be serving.");
+  if (!deployed.version_id) fail("cf deploy reported no version. Look at what safina.run serves before shipping again.");
+  if (deployed.worker_name !== WORKER) fail(`cf deployed "${deployed.worker_name}", not ${WORKER}.`);
   const targets = deployed.targets ?? [];
   log("upload", `version ${deployed.version_id}, ${message}; targets ${targets.join(", ") || "none"}`);
 
@@ -231,10 +273,10 @@ async function live() {
     const lines = [`The new version fails at the edge:\n  ${result.problems.join("\n  ")}`];
     if (!previous) {
       lines.push(`There's no earlier version to roll back to, so it stays up. Fix the cause and ship again, or take ${DOMAIN} off the Worker in the dashboard.`);
-    } else if (wrangler(["rollback", previous, "--name", WORKER, "--yes", "--message", `ship: smoke failed on ${deployed.version_id}`]).status === 0) {
+    } else if (rollBack(previous, `ship: smoke failed on ${deployed.version_id}`)) {
       lines.push(`Rolled ${WORKER} back to ${previous}.`);
     } else {
-      lines.push(`THE ROLLBACK FAILED. ${WORKER} still serves the failed version. Run: wrangler rollback ${previous} --name ${WORKER}`);
+      lines.push(`THE ROLLBACK FAILED. ${WORKER} may still serve the failed version. Run in site/: pnpm exec cf ${rollbackCommand(previous, "rollback by hand").map((arg) => (/^[\w-]+$/.test(arg) ? arg : `'${arg}'`)).join(" ")}`);
     }
     fail(lines.join("\n"));
   }
@@ -248,8 +290,8 @@ async function live() {
 }
 
 try {
-  if (unknown.length > 0) fail(`Unknown argument: ${unknown.join(" ")}. The only option is --dry-run; the Worker comes from wrangler.jsonc.`);
-  guard();
+  if (unknown.length > 0) fail(`Unknown argument: ${unknown.join(" ")}. The only option is --dry-run; the Worker comes from ${CONFIG}.`);
+  await guard();
   await (dryRun ? dry() : live());
 } catch (error) {
   if (!(error instanceof ShipError)) throw error;

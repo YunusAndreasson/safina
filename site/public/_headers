@@ -1,4 +1,4 @@
-# Cloudflare's asset server reads this file (wrangler.jsonc) and never serves
+# Cloudflare's asset server reads this file (cloudflare.config.ts) and never serves
 # it. scripts/ship.mjs checks every rule below on the deployed site.
 
 # Content-hashed by the build, so a file at a name never changes.

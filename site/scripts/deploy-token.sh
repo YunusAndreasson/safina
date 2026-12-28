@@ -122,11 +122,11 @@ say "Reaches $WORKER in account \"$account_name\"."
 domains=$(cf "/accounts/$account/workers/domains?hostname=$DOMAIN") || die "Couldn't reach api.cloudflare.com."
 if [[ $(jq -r .success <<<"$domains") != true ]]; then
 	say "Warning: it can't read the Worker's custom domains ($(cf_errors "$domains"))."
-	say "         The deploy may fail where wrangler checks $DOMAIN."
+	say "         The deploy may fail where cf checks $DOMAIN."
 	ask "Store it anyway?" N || exit 1
 elif [[ -z $(jq -r --arg w "$WORKER" '.result[]? | select(.service == $w) | .hostname' <<<"$domains") ]]; then
 	say "Warning: $DOMAIN isn't attached to $WORKER as a custom domain right now."
-	say "         A deploy will try to attach it (wrangler.jsonc routes it)."
+	say "         A deploy will try to attach it (cloudflare.config.ts names it)."
 	ask "Store it anyway?" N || exit 1
 else
 	say "Sees $DOMAIN on $WORKER."

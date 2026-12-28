@@ -33,19 +33,20 @@ slow. `build` pre-encodes everything and caches it in `node_modules/.astro`.
 ## Deploy
 
 The site is https://safina.run: static files on a Cloudflare Worker,
-`safina-site` (`wrangler.jsonc`: no Worker code, Cloudflare's asset server
+`safina-site` (`cloudflare.config.ts`: no Worker code, Cloudflare's asset server
 answers every request), with the domain attached as its one custom domain,
 the way openarabic.io is served. Every push to `main` that touches `site/` deploys it
 (`.github/workflows/deploy-site.yml`), and the Actions tab can run that
 workflow by hand. The job runs `pnpm verify`, then `pnpm ship`
 (`scripts/ship.mjs`):
 
-1. **Guard**: `wrangler.jsonc` names `safina-site`, has no `main`, routes
-   safina.run alone as a custom domain with workers.dev and preview URLs
-   off, and `dist/` is built. Any other Worker name is refused, so a copied
+1. **Guard**: `cloudflare.config.ts` names `safina-site`, has no
+   `entrypoint`, attaches safina.run alone with workers.dev and preview URLs
+   off, sets nothing the script doesn't know, and `dist/` is built. Any other Worker name is refused, so a copied
    config can't overwrite another Worker on the account, and a missing
-   route is refused, so a deploy can't detach the domain.
-2. **Upload** with `wrangler deploy`, the commit in the version's message.
+   domain is refused, so a deploy can't detach it.
+2. **Upload** with `cf deploy ./dist`, after a rehearsal that can't reach
+   Cloudflare, the commit in the version's message.
 3. **Smoke** on https://safina.run, retried for 3 minutes while the
    version spreads (15 on the Worker's first deploy, while the domain gets
    its DNS record and certificate): `/` and the 404 page are this build's
@@ -55,16 +56,17 @@ workflow by hand. The job runs `pnpm verify`, then `pnpm ship`
    `noindex`.
 4. **Roll back** to the version that was live before if the smoke fails.
 
-`pnpm ship:dry` runs the same guard and checks with no upload: wrangler
-validates the files, then serves `dist/` through Cloudflare's asset server
-on this machine, as safina.run, and the checks run against it. The
+`pnpm ship:dry` runs the same guard and checks with no upload: `cf`
+validates the files, then Cloudflare's asset server serves `dist/` on this
+machine, as safina.run, and the checks run against it. That server is why
+`wrangler` is still installed: in an Astro project `cf dev` starts Astro's. The
 `verify` workflow runs it on every pull request. Headers live in
 `public/_headers`; change a rule and its check together.
 
 **The domain.** safina.run was bought through Cloudflare Registrar on
 2026-11-08, so its zone lives in the same Cloudflare account; `site` in
 `astro.config.mjs` gives canonical and social URLs. Moving to another domain
-changes `wrangler.jsonc`, `site` and `DOMAIN` in `ship.mjs` in one commit.
+changes `cloudflare.config.ts`, `site` and `DOMAIN` in `ship.mjs` in one commit.
 
 **Setup, once.** Two repository secrets under Settings, Secrets and
 variables, Actions: `CLOUDFLARE_ACCOUNT_ID`, and `CLOUDFLARE_API_TOKEN`, a
@@ -74,7 +76,7 @@ zone. `pnpm ship:token` (`scripts/deploy-token.sh`) walks through it: it
 opens the dashboard page, takes the token at a hidden prompt, checks that it
 reaches `safina-site` and sees its domain, sets both secrets with `gh`, and
 offers one run of the workflow to prove it. Run it again when the token is
-rolled or expires. Locally, `pnpm ship` uses `wrangler login` instead; CI is
+rolled or expires. Locally, `pnpm ship` uses `cf auth login` instead; CI is
 the normal way to deploy.
 Without both secrets, as in a fork, the deploy job is skipped with a
 notice rather than failed.

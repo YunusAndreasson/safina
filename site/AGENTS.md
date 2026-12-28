@@ -184,7 +184,7 @@ layout signatures or assets.
    direction, the numbers or the continuity change.
 8. **Pushing is publishing**: a push to `main` that touches `site/` goes live
    on safina.run (README §Deploy), so push only when the user asks. Never
-   run `wrangler deploy` or `wrangler rollback` yourself: `pnpm ship` is the
+   run `cf deploy` or change the deployments yourself: `pnpm ship` is the
    one way, and it guards the Worker name and the domain.
 
 IMPORTANT: never fabricate anything a visitor could take as fact (screens,

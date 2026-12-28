@@ -2,7 +2,7 @@
 # Actions tab: the same gate as lint.yml's site job (`pnpm verify`, which
 # builds dist/), then `pnpm ship`, which guards the Worker name, uploads,
 # checks the edge serves exactly this build and rolls back if it doesn't.
-# The Worker is static files only (site/wrangler.jsonc); site/README.md
+# The Worker is static files only (site/cloudflare.config.ts); site/README.md
 # §Deploy has the setup.
 name: deploy-site
 on:
@@ -63,5 +63,5 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          WRANGLER_SEND_METRICS: 'false'
+          CF_SEND_TELEMETRY: 'false'
         run: pnpm ship
