@@ -633,23 +633,6 @@ func (s *Store) Submit(id, session, key string, alternatives []inv.Alternative) 
 	return group, nil
 }
 
-// List returns detached snapshots in stable creation order.
-func (s *Store) List() []inv.Investigation {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	result := make([]inv.Investigation, 0, len(s.investigations))
-	for _, current := range s.investigations {
-		result = append(result, clone(current))
-	}
-	sort.Slice(result, func(i, j int) bool {
-		if result[i].Created.Equal(result[j].Created) {
-			return result[i].ID < result[j].ID
-		}
-		return result[i].Created.Before(result[j].Created)
-	})
-	return result
-}
-
 // Index is the lightweight operator inbox. Agent prose, captures, reviews and
 // outcomes are fetched only for the selected investigation via Get.
 func (s *Store) Index() []inv.Investigation {

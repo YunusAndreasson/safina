@@ -226,19 +226,6 @@ func RenderHintRow(t *theme.Theme, pairs []KeyDesc) string {
 	return strings.Join(pieces, t.HelpDesc.Render("  ·  "))
 }
 
-// RenderConfirmHint renders the y/n confirm row used by every destructive
-// modal (delete, rollback, restart, cordon, drain, edit-apply). Pattern:
-//
-//	y <verb>  ·  n/esc cancel
-//
-// The "y" takes the danger red of the card around it (theme.ModalDanger):
-// it is the one key here that changes the cluster, so it must not read as
-// a safe green go-ahead. The rest stays dim, a quiet affordance under the
-// red verb above it.
-func RenderConfirmHint(t *theme.Theme, verb string) string {
-	return RenderConfirmButtons(t, verb, false)
-}
-
 // RenderConfirmButtons draws a write's two buttons, Cancel and the action,
 // with the focused one filled, and the keys that drive them beneath:
 //
