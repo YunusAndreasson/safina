@@ -1713,13 +1713,12 @@ func (ch *ClusterHealth) addNode(n corev1.Node, nodeMetrics map[string]ResourceU
 // shared body between direct-API and cache-aware paths.
 func (ch *ClusterHealth) addPod(p corev1.Pod) {
 	ch.PodsTotal++
-	switch p.Status.Phase {
-	case corev1.PodRunning:
+	// Finished pods count toward the total only.
+	if p.Status.Phase == corev1.PodRunning {
 		ch.PodsRunning++
-	case corev1.PodPending:
+	}
+	if p.Status.Phase == corev1.PodPending {
 		ch.PodsPending++
-	case corev1.PodSucceeded, corev1.PodFailed, corev1.PodUnknown:
-		// PodSucceeded/PodFailed/PodUnknown — counted as Total but not Running/Pending.
 	}
 	// CrashLoopBackOff lives at the container-status level, not pod phase.
 	// A pod that is Running but has a container in CLB is the classic

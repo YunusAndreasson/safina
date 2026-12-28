@@ -54,17 +54,8 @@ func BreadcrumbRamped(crumbs []Crumb, w int, ramp []lipgloss.Style, sepStyle lip
 		if i == len(crumbs)-1 {
 			style = ramp[len(ramp)-1]
 		} else {
-			tier := i - (len(crumbs) - 1 - (len(ramp) - 1))
-			if tier < 0 {
-				tier = 0
-			}
-			if tier >= len(ramp)-1 {
-				tier = len(ramp) - 2
-				if tier < 0 {
-					tier = 0
-				}
-			}
-			style = ramp[tier]
+			tier := i - (len(crumbs) - len(ramp))
+			style = ramp[max(0, min(tier, len(ramp)-2))]
 		}
 		styledParts[i] = style.Render(raw)
 	}

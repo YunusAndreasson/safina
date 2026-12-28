@@ -155,8 +155,11 @@ func (m *Model) historyDetail(r history.Record) tea.Cmd {
 	request := m.historyRequest
 	dir := m.ctx.Manager.History.Directory()
 	return func() tea.Msg {
-		b, _ := json.MarshalIndent(r, "", "  ")
+		b, err := json.MarshalIndent(r, "", "  ")
 		text := string(b)
+		if err != nil {
+			text = "Record can't be shown: " + err.Error()
+		}
 		if r.Evidence != "" {
 			data, err := history.ReadEvidence(dir, r.Evidence)
 			if err != nil {

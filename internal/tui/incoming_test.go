@@ -24,6 +24,7 @@ import (
 	"github.com/YunusAndreasson/safina/internal/mcpserver"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	autoscalingv2 "k8s.io/api/autoscaling/v2"
@@ -116,11 +117,11 @@ func incomingApprovalScenario(t *testing.T, kind string) {
 		defer mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		if strings.Contains(r.URL.Path, "horizontalpodautoscalers") {
-			_ = json.NewEncoder(w).Encode(autoscalingv2.HorizontalPodAutoscalerList{TypeMeta: metav1.TypeMeta{APIVersion: "autoscaling/v2", Kind: "HorizontalPodAutoscalerList"}})
+			assert.NoError(t, json.NewEncoder(w).Encode(autoscalingv2.HorizontalPodAutoscalerList{TypeMeta: metav1.TypeMeta{APIVersion: "autoscaling/v2", Kind: "HorizontalPodAutoscalerList"}}))
 			return
 		}
 		if strings.HasSuffix(r.URL.Path, "/replicasets") {
-			_ = json.NewEncoder(w).Encode(appsv1.ReplicaSetList{TypeMeta: metav1.TypeMeta{Kind: "ReplicaSetList", APIVersion: "apps/v1"}, Items: []appsv1.ReplicaSet{{ObjectMeta: metav1.ObjectMeta{Name: "old", UID: "old-rs", ResourceVersion: "rs1", Annotations: map[string]string{"deployment.kubernetes.io/revision": "1"}, OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", UID: "original", Controller: new(true)}}}, Spec: appsv1.ReplicaSetSpec{Template: rollbackTemplate}}}})
+			assert.NoError(t, json.NewEncoder(w).Encode(appsv1.ReplicaSetList{TypeMeta: metav1.TypeMeta{Kind: "ReplicaSetList", APIVersion: "apps/v1"}, Items: []appsv1.ReplicaSet{{ObjectMeta: metav1.ObjectMeta{Name: "old", UID: "old-rs", ResourceVersion: "rs1", Annotations: map[string]string{"deployment.kubernetes.io/revision": "1"}, OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", UID: "original", Controller: new(true)}}}, Spec: appsv1.ReplicaSetSpec{Template: rollbackTemplate}}}}))
 			return
 		}
 		if r.Method == http.MethodPatch {
@@ -130,7 +131,8 @@ func incomingApprovalScenario(t *testing.T, kind string) {
 				w.WriteHeader(409)
 				return
 			}
-			value, _ := json.Marshal(patch[2]["value"])
+			value, err := json.Marshal(patch[2]["value"])
+			assert.NoError(t, err)
 			switch kind {
 			case "scale":
 				_ = json.Unmarshal(value, &deployment.Spec.Replicas)
@@ -145,7 +147,7 @@ func incomingApprovalScenario(t *testing.T, kind string) {
 			deployment.ResourceVersion = "11"
 			deployment.Generation = 5
 		}
-		_ = json.NewEncoder(w).Encode(deployment)
+		assert.NoError(t, json.NewEncoder(w).Encode(deployment))
 	}))
 	t.Cleanup(cluster.Close)
 	root := t.TempDir()
