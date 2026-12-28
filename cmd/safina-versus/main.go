@@ -1,3 +1,5 @@
+//go:build linux
+
 // safina-versus compares safina with k9s from the outside: both run in a
 // pseudo-terminal against the same cluster through the same recording proxy,
 // receive the same keystrokes, and are timed by when the expected screen
