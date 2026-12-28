@@ -140,7 +140,10 @@ the stills are made with, laid over its still at the still's own geometry
 and cut to the same crop on phones, so a scene opens and ends exactly on its
 stills. It loads only as a recording nears the screen (about 114 KB of
 script, 60 KB of font, a few KB per cast, all gzipped) and plays on a key or
-a click. The deep dive alone also plays itself, stop by stop, once its keys
+a click. The deep dive opens on Next failing, then plays Logs. Drill in
+still precedes Next failing in keyboard and recording order. On phones the
+tallest crop sets the window height so playback never moves the keys.
+The deep dive alone also plays itself, stop by stop, once its keys
 are on screen, until the visitor's first key or click (or its Pause button);
 it pauses on hover, focus, off-screen or in a hidden tab, and never runs
 with reduced motion (`src/scripts/tour.ts`). Without WebGL, with JavaScript off, or with
@@ -313,8 +316,7 @@ red-bearded Ottoman admiral; in the app its keys and confirmations are red,
 and the site's write keys match), the amanah (the trust of the cluster, which stays with
 you when Claude advises) and the isnad (the Logbook's chain: which cluster,
 which session, when). Everywhere else the imagery lives in single English
-words, never a metaphor carried through a sentence: pods weighed by CPU,
-the night you export and the morning the Logbook is read in. The
+words, never a metaphor carried through a sentence: the voyage from the storm to the calm. The
 photographs carry the storm and the calm water; the copy names them once,
 in the footer. The tour is plain English. Hint, never explain: no stories,
 no verse references in the copy.
@@ -366,7 +368,8 @@ answer can be passed on, say to a security team. A light `#` marks the link:
 hung in the margin on hover, after the question on touch, and cyan on the
 answer a link opened.
 
-Speed (`Compare.astro`, `#compare`) pays off the hero's "about 20 ms": safina
+Speed (`Compare.astro`, `#compare`) backs the opening’s 500-pod benchmark
+(0.69 s to the list and 20 ms to move the cursor one row). It shows safina
 timed against k9s by `cmd/safina-versus` (`make versus`), first in act III,
 right after the storm passes. One table, a row per operation: a bar for each
 tool scaled to that row's slower side, the figures at the bars' ends and the
@@ -380,10 +383,9 @@ eyebrow over its title.
 
 The feature checks that once sat under it are now the FAQ's "Why not
 k9s?": both read the same kubeconfig, and what k9s has that safina
-doesn't (read-only mode, plugins and skins, Windows, package managers,
-every resource type by default). Every claim there is checked against
-k9s's own README, k9scli.io and its latest release (v0.51.0, June 2026);
-recheck it when k9s ships, and keep k9s's wins in.
+doesn't (read-only mode, plugins and skins, Windows and package managers). Every claim there is checked against
+k9s’s README, k9scli.io and release v0.60.0.
+Recheck it when k9s ships, and keep k9s's wins in.
 
 Mark a name safina gives its own behaviour with `<b>` and an Arabic term
 with `<i>` (in a tour caption, `_word_`). Both render upright in the

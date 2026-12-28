@@ -24,7 +24,7 @@
     --shelf: #13243b;
     --foam: #eaf3fb;
     --spray: #c3d1df;
-    --fog: #8494a8;
+    --fog: #99abc0;
     --beacon: var(--tn-cyan);
     --beacon-hi: oklch(from var(--beacon) calc(l + 0.06) calc(c * 0.85) h);
     --beacon-ink: #04121f;
@@ -55,11 +55,11 @@
 
        Three voices, no more:
        - Titles (h1–h3): expanded and light, in foam. Four ranks, and the
-         rank is the size: the hero (--t-mark, 68px), a story beat (--t-h2,
+         rank is the size: the hero (--t-mark, 72px), a story beat (--t-h2,
          48: Chat, Barbarossa mode, Logbook, Get safina), a reference
          section (--t-h2-ref, 36: Also on board, Safina and k9s, Fair
          questions) and an item inside one (--t-h3, 22: a question). Weight
-         rises as size falls (260, 370, 420, 460), so the strokes read
+         rises as size falls (350, 420, 460, 520), so the strokes read
          equally heavy from the top of the page down.
        - Reading: body, ledes and captions at normal width, weight 400.
        - Acting and labelling: buttons, keys, labels, run-in heads, all at
@@ -79,12 +79,12 @@
     --t-h3: clamp(1.1875rem, 1.05rem + 0.45vw, 1.375rem);
     --t-h2-ref: clamp(1.625rem, 1.2rem + 1.4vw, 2.25rem);
     --t-h2: clamp(1.875rem, 1.3rem + 2.4vw, 3rem);
-    /* The hero headline: two lines on every screen, broken after "TUI".
+    /* The hero headline: two lines on wide screens, broken after "TUI".
        It also answers to height, so it never meets the nav on a short
        window. */
-    --t-mark: clamp(2.25rem, min(0.5rem + 3.5vw, 7.6svh), 4.25rem);
+    --t-mark: clamp(2.25rem, min(0.5rem + 3.9vw, 8svh), 4.5rem);
     --head-lines: 2;
-    /* The hero's subtitle: a clear step under the headline (68 to 21 at
+    /* The hero's subtitle: a clear step under the headline (72 to 21 at
        desktop), so it reads as the line under the title, not a second one. */
     --t-pitch: clamp(1.0625rem, 0.95rem + 0.4vw, 1.3125rem);
 
@@ -136,17 +136,15 @@
        controls another. A tray holding controls takes the control radius
        plus its padding, so nested corners stay concentric. */
     --radius-frame: 12px;
-    --radius-control: 10px;
+    --radius-control: 8px;
 
     --ease-out: cubic-bezier(0.16, 0.84, 0.24, 1);
   }
   @media (width <= 640px) {
     :root {
-      /* Two lines, as on every other screen: "The Kubernetes TUI" is 9.3
-         of its own size wide, so 9.2vw keeps it inside the column with room
-         for Gecko's slightly wider setting, down to a 320px phone. */
-      --t-mark: clamp(1.75rem, 9.2vw, 2.375rem);
-      --head-lines: 2;
+      /* Reserve space for the third line on narrow screens. */
+      --t-mark: clamp(1.75rem, 9.25vw, 2.625rem);
+      --head-lines: 3;
       --radius-frame: 10px;
       /* Phones leave the top of the frame to the storm: the ship and its
          lamp sit above the headline, so the window peeks about 30svh. */
@@ -257,17 +255,19 @@
   }
   h1 {
     font-size: var(--t-mark);
-    font-weight: 260;
+    font-weight: 350;
+    letter-spacing: -0.035em;
     line-height: 1.02;
   }
   h2 {
     font-size: var(--t-h2);
-    font-weight: 370;
+    font-weight: 420;
+    letter-spacing: -0.025em;
     line-height: 1.06;
   }
   h3 {
     font-size: var(--t-h3);
-    font-weight: 460;
+    font-weight: 520;
     line-height: 1.2;
   }
   p {
@@ -380,9 +380,9 @@
   .section-name {
     margin-bottom: var(--s1);
     font-size: var(--t-body);
-    font-weight: 400;
-    font-stretch: 125%;
-    letter-spacing: 0.08em;
+    font-weight: 520;
+    font-stretch: 112%;
+    letter-spacing: 0.045em;
     line-height: 1.2;
     color: var(--beacon);
   }
@@ -391,7 +391,7 @@
      type tokens). */
   .h2-ref {
     font-size: var(--t-h2-ref);
-    font-weight: 420;
+    font-weight: 460;
   }
 
   /* One control, like a segmented switch: the keys that play something
@@ -401,9 +401,9 @@
     width: fit-content;
     gap: 2px;
     padding: 4px;
-    border-radius: 16px;
-    border: 1px solid var(--hairline);
-    background: rgb(from var(--spray) r g b / 2.5%);
+    border-radius: calc(var(--radius-control) + 5px);
+    border: 1px solid var(--surface-edge);
+    background: var(--deep);
 
     &[hidden] {
       display: none;

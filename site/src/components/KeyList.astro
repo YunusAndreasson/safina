@@ -1,21 +1,23 @@
 ---
 // The safety convention as a two-column key table: what reads, what writes.
-const reads = [
+// The keys are the app's own (internal/tui/keys/keys.go). `e` is the one write
+// without Shift, as in k9s.
+const reads: [string, string][] = [
   ["d", "Describe"],
   ["l", "Logs"],
-  ["e", "Events"],
+  ["y", "YAML"],
   ["s", "Shell"],
   ["f", "Port-forward"],
   ["v", "Reveal secret"],
-  ["y", "Copy"],
+  ["c", "Copy"],
   ["n", "Next failing"],
   ["h", "Hot pods"],
 ];
-const changes = [
+const changes: [string, string][] = [
   ["S", "Scale"],
   ["U", "Roll back"],
   ["R", "Restart"],
-  ["E", "Edit YAML"],
+  ["e", "Edit YAML"],
   ["C", "Cordon"],
   ["D", "Drain"],
   ["K", "Delete"],
@@ -46,7 +48,7 @@ const changes = [
           <div>
             <dt>
               <kbd class="cap">
-                <span class="visually-hidden">Shift </span>
+                {k !== k.toLowerCase() && <span class="visually-hidden">Shift </span>}
                 {k}
               </kbd>
             </dt>
@@ -77,6 +79,8 @@ const changes = [
     }
   }
   h3 {
+    color: var(--foam);
+    font-size: var(--t-body);
     padding-bottom: var(--s1);
     border-bottom: 1px solid var(--hairline);
   }
@@ -88,7 +92,7 @@ const changes = [
     --key-cols: 3;
     display: grid;
     grid-template-columns: repeat(var(--key-cols), minmax(0, 1fr));
-    gap: 4px 20px;
+    gap: 4px var(--s1);
     margin-top: var(--s1);
     font-size: var(--t-ui);
     white-space: nowrap;
@@ -101,7 +105,7 @@ const changes = [
   dl > div {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 12px;
     min-height: 48px;
   }
   dd {

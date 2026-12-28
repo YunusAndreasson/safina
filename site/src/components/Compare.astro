@@ -1,5 +1,5 @@
 ---
-// Speed: safina timed against k9s, the payoff of the hero's "about 20 ms".
+// Speed: safina timed against k9s, the payoff of the hero’s 500-pod benchmark.
 // Medians from cmd/safina-versus (`make versus`, method in
 // docs/development.md), both tools in one 200×50 pseudo-terminal against the
 // same cluster through one recording API proxy. Latency is keystroke to the
@@ -61,8 +61,8 @@ const sides = ["safina", "k9s"] as const;
         <h2 id="speed-title" class="h2-ref">Timed against k9s</h2>
       </hgroup>
       <p class="speed__lede">
-        Both run in one terminal against the same 500 pods. The same keys go to each, and the clock is read from
-        outside&nbsp;both.
+        The test used one terminal, the same keystrokes and 500 pods. Compare bars within each row.
+        Shorter bars mean less time or fewer&nbsp;resources.
       </p>
     </div>
     <div class="speed__body">
@@ -93,7 +93,7 @@ const sides = ["safina", "k9s"] as const;
                   <td class="speed__bars">
                     {sides.map((side) => (
                       <span class:list={["speed__line", `speed__line--${side}`, { "speed__line--ahead": r.ahead === side }]}>
-                        <span class="speed__bar" style={`--w: ${((r[side] / max) * 100).toFixed(1)}%`} aria-hidden="true" />
+                        <span class="speed__bar" style={`--w: ${(r[side] / max).toFixed(3)}`} aria-hidden="true" />
                         <span class="speed__fig">
                           <span class="visually-hidden">{side} </span>
                           {fmt(r[side], r)}
@@ -113,9 +113,9 @@ const sides = ["safina", "k9s"] as const;
     </table>
     </div>
     <p class="speed__note">
-      Medians of 10 launches each, safina v0.3.0 and k9s v0.51.0 at its defaults, on a local minikube cluster and an
-      Intel i7-7820HQ laptop. A difference counts only when it’s larger than the run-to-run spread; the rest are ties.
-      Most of safina’s idle requests re-read pod metrics every 5&nbsp;seconds. <a href="https://github.com/YunusAndreasson/safina/blob/main/docs/development.md#comparing-with-k9s">Run&nbsp;it&nbsp;yourself</a> with <code>make&nbsp;versus</code>.
+      Each figure is the median of 10 runs on a local minikube cluster (Intel i7-7820HQ). The test used safina v0.3.0
+      and k9s v0.51.0. Small or inconclusive differences count as ties.
+      Most of safina’s idle requests re-read pod metrics every 5&nbsp;seconds. <a href="https://github.com/YunusAndreasson/safina/blob/v0.3.0/docs/development.md#comparing-with-k9s">Run&nbsp;the&nbsp;test</a> with <code>make&nbsp;versus</code> on the v0.3.0&nbsp;tag.
     </p>
   </div>
 </section>
@@ -161,7 +161,8 @@ const sides = ["safina", "k9s"] as const;
     width: calc((100cqw - var(--col-gap)) * 5 / 11 + var(--col-gap));
     padding-block: 12px;
     padding-inline-end: 16px;
-    color: var(--spray);
+    color: var(--foam);
+    font-weight: 480;
     text-wrap: balance;
 
     @media (width <= 1100px) {
@@ -177,9 +178,9 @@ const sides = ["safina", "k9s"] as const;
   .speed__diff-head,
   .speed__group th {
     font-size: var(--t-ui);
-    font-weight: 400;
-    font-stretch: 125%;
-    letter-spacing: 0.08em;
+    font-weight: var(--w-ui);
+    font-stretch: 112%;
+    letter-spacing: 0.045em;
     color: var(--fog);
   }
   .speed__legend {
@@ -198,6 +199,7 @@ const sides = ["safina", "k9s"] as const;
     border-top: 0;
   }
   .speed__group th {
+    color: var(--spray);
     padding-block: var(--s3) 10px;
   }
   tbody:first-of-type .speed__group th {
@@ -216,11 +218,11 @@ const sides = ["safina", "k9s"] as const;
     height: 20px;
   }
   .speed__bar {
-    width: calc(var(--w) * 0.78);
+    width: calc((100% - 5rem) * var(--w));
     min-width: 3px;
     height: 6px;
     border-radius: 3px;
-    background: rgb(from var(--fog) r g b / 45%);
+    background: rgb(from var(--fog) r g b / 65%);
   }
   .speed__line--safina .speed__bar {
     background: rgb(from var(--beacon) r g b / 55%);
@@ -232,7 +234,8 @@ const sides = ["safina", "k9s"] as const;
     background: var(--foam);
   }
   .speed__fig {
-    font-size: var(--t-small);
+    font-size: var(--t-ui);
+    font-weight: var(--w-ui);
     font-variant-numeric: tabular-nums;
     color: var(--fog);
     white-space: nowrap;
@@ -246,7 +249,8 @@ const sides = ["safina", "k9s"] as const;
 
   .speed__diff {
     width: 9.5rem;
-    font-size: var(--t-small);
+    font-size: var(--t-ui);
+    font-weight: var(--w-ui);
     font-variant-numeric: tabular-nums;
     text-align: end;
     color: var(--fog);
