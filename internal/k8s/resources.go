@@ -206,8 +206,7 @@ func secretToInfo(s corev1.Secret) SecretInfo {
 func pvcToInfo(pvc corev1.PersistentVolumeClaim) PVCInfo {
 	var capacity *resource.Quantity
 	if q, ok := pvc.Spec.Resources.Requests[corev1.ResourceStorage]; ok {
-		quantity := q.DeepCopy()
-		capacity = &quantity
+		capacity = &q
 	}
 	sc := ""
 	if pvc.Spec.StorageClassName != nil {
@@ -260,17 +259,13 @@ func sortedSecretKeyNames(data map[string][]byte) []string {
 // GetPVByName returns a single PV by name. Used when drilling into a PVC
 // to show its bound volume.
 func GetPVByName(ctx context.Context, cs kubernetes.Interface, name string) (*PVInfo, error) {
-	if name == "" {
-		return nil, nil
-	}
 	pv, err := cs.CoreV1().PersistentVolumes().Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
 		return nil, err
 	}
 	var capacity *resource.Quantity
 	if q, ok := pv.Spec.Capacity[corev1.ResourceStorage]; ok {
-		quantity := q.DeepCopy()
-		capacity = &quantity
+		capacity = &q
 	}
 	claim := ""
 	if pv.Spec.ClaimRef != nil {

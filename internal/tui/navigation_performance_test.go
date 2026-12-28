@@ -5,9 +5,13 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/stretchr/testify/require"
+
 	"github.com/YunusAndreasson/safina/internal/config"
 	"github.com/YunusAndreasson/safina/internal/k8s"
+	"github.com/YunusAndreasson/safina/internal/tui/components"
 	"github.com/YunusAndreasson/safina/internal/tui/sections"
+	"github.com/YunusAndreasson/safina/internal/tui/theme"
 )
 
 // Pending API commands are not run: local selection and paint must stay fast
@@ -73,4 +77,32 @@ func BenchmarkNavigation(b *testing.B) {
 			}
 		}
 	}
+}
+
+func TestPageHeaderCacheTracksAllInputs(t *testing.T) {
+	var cache pageHeaderCache
+	th := theme.Default()
+	in := components.HeaderInput{
+		Context: "demo", Cluster: "east", User: "operator", ServerVersion: "v1", AppVersion: "v2",
+		Keys: []components.KeyDesc{{Key: "l", Desc: "logs"}},
+	}
+	check := func(w int) {
+		t.Helper()
+		want := components.PageHeader(th, w, in)
+		require.Equal(t, want, cache.render(th, w, in))
+		require.Equal(t, want, cache.render(th, w, in))
+	}
+	check(160)
+	in.Keys[0].Desc = "follow"
+	check(160)
+	in.Health = components.ClusterHealth{Show: true, NodesReady: 2, NodesTotal: 3}
+	check(160)
+	in.User = "oncall"
+	check(160)
+	in.Context = "production"
+	check(160)
+	check(100)
+	th = theme.Default()
+	check(100)
+	require.Same(t, th, cache.theme)
 }

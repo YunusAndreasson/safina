@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
+	"unicode/utf8"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/viewport"
@@ -12,6 +14,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/YunusAndreasson/safina/internal/tui/components"
+	"github.com/YunusAndreasson/safina/internal/tui/textw"
 	"github.com/YunusAndreasson/safina/internal/tui/theme"
 	"github.com/YunusAndreasson/safina/internal/tui/tuictx"
 )
@@ -37,7 +40,8 @@ type Logs struct {
 	discardedLogBytes int64
 	lines             []string            // raw lines, unfiltered
 	filtered          []int               // indices into lines that match current filter
-	rendered          string              // cached, filter-aware render fed to the viewport
+	rendered          []string            // formatted lines including date headings
+	partialView       bool                // the viewport contains only the tail or a paused snapshot
 	renderTail        logRenderCheckpoint // state before the unfinished final raw line
 
 	vp     viewport.Model
@@ -62,7 +66,7 @@ type Logs struct {
 // A stream can only change its last raw line. Keep the rendering state before
 // that line so the next chunk reuses all completed lines, including date headers.
 type logRenderCheckpoint struct {
-	bytes   int
+	rows    int
 	matches int
 	lastDay string
 	compact bool
@@ -96,7 +100,9 @@ func (l *Logs) Reset(pod, namespace string) {
 	l.logBytes = 0
 	l.discardedLogLines = 0
 	l.discardedLogBytes = 0
-	l.rendered = ""
+	l.rendered = nil
+	l.partialView = false
+	l.compactTimeShown = false
 	l.renderTail = logRenderCheckpoint{}
 	l.follow = true
 	l.filter.Clear()
@@ -125,6 +131,9 @@ func (l *Logs) YankPayload() string {
 	if len(l.filtered) == 0 {
 		return ""
 	}
+	if len(l.filtered) == len(l.lines) {
+		return strings.Join(l.lines, "\n")
+	}
 	out := make([]string, 0, len(l.filtered))
 	for _, idx := range l.filtered {
 		if idx >= 0 && idx < len(l.lines) {
@@ -142,9 +151,9 @@ func (l *Logs) SetSize(termW, termH int) {
 	l.recomputeViewportSize()
 }
 
-// SetPaneSize sizes the section for inline rendering inside the workspace
-// body area of inner dimensions (innerW, innerH). The workspace pane owns
-// the outer border; inside the body the section reserves 2 rows for status
+// SetPaneSize sizes the section for inline rendering inside a resource
+// page's tab body of inner dimensions (innerW, innerH). The page owns the
+// header and tabs; inside the body the section reserves 2 rows for status
 // + keys. modalW/modalH are back-computed so the existing PanelContentWidth
 // and ModalChrome math still resolves to (innerW, innerH-2) for the viewport.
 func (l *Logs) SetPaneSize(innerW, innerH int) {
@@ -159,15 +168,22 @@ func (l *Logs) SetPaneSize(innerW, innerH int) {
 	l.recomputeViewportSize()
 }
 
-// Body returns the section's content (status row + viewport + keys row) as
-// an unframed stack — for embedding inside the workspace pane, which owns
-// the panel border / focus ring.
+// Body returns the section's content for a resource page's tab: the
+// viewport, under the filter row while a filter is in use. Its state goes
+// on the tab rule (Indicators) and its keys in the footer (Hints).
 func (l *Logs) Body(c *tuictx.Ctx) string {
-	return lipgloss.JoinVertical(lipgloss.Left,
-		l.renderStatusRow(c),
-		l.viewportBlock(c),
-		l.renderKeysRow(),
-	)
+	if row, ok := components.FilterRow(c.Theme, l.filter); ok {
+		return textw.JoinVertical(lipgloss.Left, row, l.viewportBlock(c))
+	}
+	return l.viewportBlock(c)
+}
+
+// filterRows is the height of the filter row: one while it is in use.
+func (l *Logs) filterRows() int {
+	if l.filter.Active() || l.filter.Value() != "" {
+		return 1
+	}
+	return 0
 }
 
 // SetTarget records the container and stream generation.
@@ -180,13 +196,42 @@ func (l *Logs) PaneTitle() string { return l.pod }
 
 func (l *Logs) recomputeViewportSize() {
 	inner := components.PanelContentWidth(l.modalW)
-	l.vp.SetWidth(inner)
-	h := l.modalH - components.ModalChrome
-	if h < 3 {
-		h = 3
+	h := max(3, l.modalH-2-l.filterRows())
+	if l.vp.Width() == inner && l.vp.Height() == h {
+		return
 	}
+	l.vp.SetWidth(inner)
 	l.vp.SetHeight(h)
 	l.filter.SetWidth(components.ModalFilterWidth(l.modalW))
+	if l.follow {
+		l.showTail()
+	} else {
+		l.showHistory()
+		l.vp.SetYOffset(l.vp.YOffset())
+	}
+}
+
+// A logical line occupies at least one screen row, even with wrapping.
+// Measuring the last pane of lines therefore suffices to follow the stream.
+// SetYOffset clamps without building a discarded frame as GotoBottom does.
+func (l *Logs) showTail() {
+	start := max(0, len(l.rendered)-max(2, l.vp.Height()))
+	l.vp.SetContentLines(l.rendered[start:])
+	l.partialView = start > 0
+	l.vp.SetYOffset(math.MaxInt)
+}
+
+// Restore the entire scroll range only for manual navigation. A paused
+// viewport may still point at an earlier, unchanged prefix of the stream.
+func (l *Logs) showHistory() {
+	if !l.partialView {
+		return
+	}
+	l.vp.SetContentLines(l.rendered)
+	l.partialView = false
+	if l.follow {
+		l.vp.SetYOffset(math.MaxInt)
+	}
 }
 
 // Append ingests a chunk from the log stream and re-applies the current
@@ -196,7 +241,6 @@ func (l *Logs) Append(s string) {
 	if s == "" {
 		return
 	}
-	wasAtBottom := l.follow && l.vp.AtBottom()
 	previousOffset := l.vp.YOffset()
 	l.logBytes += len(s)
 	// HTTP reads are arbitrary chunks, not records. Continue the final
@@ -219,9 +263,7 @@ func (l *Logs) Append(s string) {
 		}
 		l.recomputeFilter()
 		l.refreshContent()
-		if l.follow && wasAtBottom {
-			l.vp.GotoBottom()
-		} else {
+		if !l.follow {
 			l.vp.SetYOffset(max(0, previousOffset-removedMatches))
 		}
 		return
@@ -239,12 +281,20 @@ func (l *Logs) Append(s string) {
 	// If the reusable prefix already contains every match, incoming records
 	// changed only raw storage. Keep the viewport (and its scroll position)
 	// intact instead of rescanning the unchanged displayed backlog.
-	if l.renderTail.bytes == len(l.rendered) && l.renderTail.matches == len(l.filtered) {
+	if l.renderTail.rows == len(l.rendered) && l.renderTail.matches == len(l.filtered) {
 		return
 	}
-	l.renderContent(l.renderTail)
-	if l.follow && wasAtBottom {
-		l.vp.GotoBottom()
+	prefix := l.renderTail
+	l.renderContent(prefix)
+	switch {
+	case l.follow:
+		l.showTail()
+	case prefix.rows >= l.vp.YOffset()+l.vp.Height():
+		// All modified lines are below the paused pane.
+		l.partialView = true
+	default:
+		l.vp.SetContentLines(l.rendered)
+		l.partialView = false
 	}
 }
 
@@ -289,6 +339,12 @@ func (l *Logs) appendFiltered(start int) {
 // visible. Copy always uses raw lines.
 func (l *Logs) refreshContent() {
 	l.renderContent(logRenderCheckpoint{})
+	if l.follow {
+		l.showTail()
+	} else {
+		l.vp.SetContentLines(l.rendered)
+		l.partialView = false
+	}
 }
 
 func (l *Logs) renderContent(prefix logRenderCheckpoint) {
@@ -299,9 +355,8 @@ func (l *Logs) renderContent(prefix logRenderCheckpoint) {
 	if strings.HasPrefix(q, "jq:") {
 		q = ""
 	}
-	var b strings.Builder
-	b.Grow(len(l.rendered))
-	b.WriteString(l.rendered[:prefix.bytes])
+	clear(l.rendered[prefix.rows:])
+	l.rendered = l.rendered[:prefix.rows]
 	hl := lipgloss.NewStyle().Background(l.theme.P.Yellow).Foreground(l.theme.P.BG).Bold(true)
 	lastDay := prefix.lastDay
 	l.compactTimeShown = prefix.compact
@@ -309,10 +364,7 @@ func (l *Logs) renderContent(prefix logRenderCheckpoint) {
 	for n := prefix.matches; n < len(l.filtered); n++ {
 		idx := l.filtered[n]
 		if idx == len(l.lines)-1 {
-			l.renderTail = logRenderCheckpoint{b.Len(), n, lastDay, l.compactTimeShown}
-		}
-		if n > 0 {
-			b.WriteByte('\n')
+			l.renderTail = logRenderCheckpoint{len(l.rendered), n, lastDay, l.compactTimeShown}
 		}
 		line := l.lines[idx]
 		if !l.fullTimestamps {
@@ -324,28 +376,27 @@ func (l *Logs) renderContent(prefix logRenderCheckpoint) {
 					l.compactTimeShown = true
 				}
 				if day != "" && day != lastDay {
-					b.WriteString(l.theme.Hint.Render("── " + day + " · UTC ──"))
-					b.WriteByte('\n')
+					l.rendered = append(l.rendered, l.theme.Hint.Render("── "+day+" · UTC ──"))
 					lastDay = day
 				}
 			}
 		}
-		out := colorizeLogLine(line, l.theme)
+		var out string
 		if q != "" {
 			out = highlight(line, q, caseSensitive, hl)
+		} else {
+			out = colorizeLogLine(line, l.theme)
 		}
 		// The viewport cuts a line at the pane edge counting a tab as no
 		// width, then lipgloss draws the tab as four spaces. The overflow
 		// wrapped onto a row the viewport never counted, so follow stopped
 		// half a screen short of the newest record.
-		b.WriteString(strings.ReplaceAll(out, "\t", "    "))
+		l.rendered = append(l.rendered, strings.ReplaceAll(out, "\t", "    "))
 	}
 	// If the unfinished line did not match, the whole render is reusable.
 	if len(l.filtered) == 0 || l.filtered[len(l.filtered)-1] != len(l.lines)-1 {
-		l.renderTail = logRenderCheckpoint{b.Len(), len(l.filtered), lastDay, l.compactTimeShown}
+		l.renderTail = logRenderCheckpoint{len(l.rendered), len(l.filtered), lastDay, l.compactTimeShown}
 	}
-	l.rendered = b.String()
-	l.vp.SetContent(l.rendered)
 }
 
 // highlight wraps each occurrence of query inside line in hl. Smart-case via
@@ -362,19 +413,37 @@ func highlight(line, query string, cs bool, hl lipgloss.Style) string {
 		hay = strings.ToLower(line)
 		needle = strings.ToLower(query)
 	}
+	// Lowercasing can change byte lengths (for example İ and K).
+	// Map folded matches back by rune count only for non-ASCII text.
+	mapRunes := !cs && utf8.RuneCountInString(line) != len(line)
 	var b strings.Builder
-	i := 0
 	for {
-		idx := strings.Index(hay[i:], needle)
+		idx := strings.Index(hay, needle)
 		if idx < 0 {
-			b.WriteString(line[i:])
+			b.WriteString(line)
 			break
 		}
-		b.WriteString(line[i : i+idx])
-		b.WriteString(hl.Render(line[i+idx : i+idx+len(needle)]))
-		i += idx + len(needle)
+		start, end := idx, idx+len(needle)
+		if mapRunes {
+			start = advanceRunes(line, utf8.RuneCountInString(hay[:idx]))
+			end = start + advanceRunes(line[start:], utf8.RuneCountInString(needle))
+		}
+		b.WriteString(line[:start])
+		b.WriteString(hl.Render(line[start:end]))
+		hay = hay[idx+len(needle):]
+		line = line[end:]
 	}
 	return b.String()
+}
+
+func advanceRunes(s string, n int) int {
+	for i := range s {
+		if n == 0 {
+			return i
+		}
+		n--
+	}
+	return len(s)
 }
 
 func hasUpper(s string) bool {
@@ -393,13 +462,13 @@ func (l *Logs) Update(msg tea.Msg, c *tuictx.Ctx) (tea.Cmd, bool) {
 		cmd := l.filter.Update(paste)
 		l.recomputeFilter()
 		l.refreshContent()
-		if l.follow {
-			l.vp.GotoBottom()
-		}
 		return cmd, false
 	}
 	km, ok := msg.(tea.KeyPressMsg)
 	if !ok {
+		if _, wheel := msg.(tea.MouseWheelMsg); wheel {
+			l.showHistory()
+		}
 		var cmd tea.Cmd
 		l.vp, cmd = l.vp.Update(msg)
 		if _, wheel := msg.(tea.MouseWheelMsg); wheel && !l.vp.AtBottom() {
@@ -422,9 +491,6 @@ func (l *Logs) Update(msg tea.Msg, c *tuictx.Ctx) (tea.Cmd, bool) {
 	case km.String() == "t":
 		l.fullTimestamps = !l.fullTimestamps
 		l.refreshContent()
-		if l.follow {
-			l.vp.GotoBottom()
-		}
 		return nil, false
 
 	case km.String() == "/":
@@ -433,47 +499,45 @@ func (l *Logs) Update(msg tea.Msg, c *tuictx.Ctx) (tea.Cmd, bool) {
 		return nil, false
 
 	case km.String() == " " || km.String() == "space" || km.String() == "f":
-		l.follow = !l.follow
 		if l.follow {
-			l.vp.GotoBottom()
+			l.showHistory()
+			l.follow = false
+		} else {
+			l.follow = true
+			l.showTail()
 		}
 		return nil, false
 
 	case km.String() == "g":
+		l.showHistory()
 		l.follow = false
 		l.vp.GotoTop()
 		return nil, false
 
 	case km.String() == "G":
 		l.follow = true
-		l.vp.GotoBottom()
+		l.showTail()
 		return nil, false
 
 	case km.String() == "ctrl+l":
 		l.filter.Clear()
 		l.recomputeFilter()
 		l.refreshContent()
-		if l.follow {
-			l.vp.GotoBottom()
-		}
 		return nil, false
 
 	case key.Matches(km, c.Keys.Wrap):
-		// Toggle soft wrap. The viewport handles wrap internally —
-		// we only flip its SoftWrap flag; the next render re-flows
-		// the existing buffer. Follow stays sticky: if we were at
-		// the bottom before, we should remain visually at the bottom
-		// after re-wrap (otherwise the line count changes and the
-		// last line drifts out of view).
-		wasAtBottom := l.vp.AtBottom()
 		l.wrap = !l.wrap
 		l.vp.SoftWrap = l.wrap
-		if l.follow && wasAtBottom {
-			l.vp.GotoBottom()
+		if l.follow {
+			l.showTail()
+		} else {
+			l.showHistory()
+			l.vp.SetYOffset(l.vp.YOffset())
 		}
 		return nil, false
 	}
 
+	l.showHistory()
 	prevAtBottom := l.vp.AtBottom()
 	var cmd tea.Cmd
 	l.vp, cmd = l.vp.Update(km)
@@ -499,9 +563,6 @@ func (l *Logs) handleFilterKey(km tea.KeyPressMsg) (tea.Cmd, bool) {
 	case components.FilterEdit:
 		l.recomputeFilter()
 		l.refreshContent()
-		if l.follow {
-			l.vp.GotoBottom()
-		}
 	}
 	return cmd, false
 }
@@ -529,13 +590,14 @@ func (l *Logs) viewportBlock(c *tuictx.Ctx) string {
 	default:
 		st.Loaded = true
 	}
-	return components.CenteredViewportBlock(c.Theme, c.Spinner.View(), l.vp, st)
+	return components.CenteredViewportBlock(c.Theme, c.SpinnerView, l.vp, st)
 }
 
 // renderStatusRow shows query (or hint), match count, follow state, and
 // scroll percentage on a single line. Width-aware: left chunk and right
 // chunk justify to the panel inner width.
-func (l *Logs) renderStatusRow(c *tuictx.Ctx) string {
+// Indicators is the stream's state for the right end of the tab rule.
+func (l *Logs) Indicators(c *tuictx.Ctx) []components.Indicator {
 	t := c.Theme
 	indicators := make([]components.Indicator, 0, 7)
 	if l.discardedLogBytes > 0 {
@@ -548,7 +610,6 @@ func (l *Logs) renderStatusRow(c *tuictx.Ctx) string {
 	if l.previous {
 		indicators = append(indicators, components.Indicator{Text: "previous"})
 	}
-	indicators = append(indicators, components.Indicator{Text: "c targets · p previous"})
 	if l.filter.Value() != "" {
 		indicators = append(indicators, components.Indicator{
 			Text: fmt.Sprintf("%d/%d matches", len(l.filtered), len(l.lines)),
@@ -570,15 +631,15 @@ func (l *Logs) renderStatusRow(c *tuictx.Ctx) string {
 	if l.compactTimeShown {
 		indicators = append(indicators, components.Indicator{Text: "UTC"})
 	}
-	return components.RenderModalStatusBar(t, l.modalW, l.filter, indicators)
+	return indicators
 }
 
-// renderKeysRow lists the modal's key bindings in the same style/separator
+// Hints lists the stream's keys for the footer, in the same style/separator
 // convention as the global help bar (interpunct-separated, dim). The
 // wrap key carries its current state in the description ("wrap on" /
 // "wrap") so the operator sees the toggle's effect without a separate
 // indicator.
-func (l *Logs) renderKeysRow() string {
+func (l *Logs) Hints() []components.KeyDesc {
 	wrapDesc := "wrap"
 	if l.wrap {
 		wrapDesc = "wrap on"
@@ -591,13 +652,14 @@ func (l *Logs) renderKeysRow() string {
 	if l.fullTimestamps {
 		timeDesc = "short time"
 	}
-	return components.RenderModalKeysRow(l.theme, []components.KeyDesc{
-		{Key: "/", Desc: "text / jq: filter"},
+	return []components.KeyDesc{
+		{Key: "/", Desc: "filter"},
 		{Key: "space", Desc: followDesc},
-		{Key: "t", Desc: timeDesc},
+		{Key: "o", Desc: "targets"},
+		{Key: "p", Desc: "previous"},
 		{Key: "w", Desc: wrapDesc},
-		{Key: "j/k", Desc: "scroll"},
+		{Key: "t", Desc: timeDesc},
 		{Key: "g/G", Desc: "top/bot"},
 		{Key: "ctrl+l", Desc: "clear"},
-	})
+	}
 }

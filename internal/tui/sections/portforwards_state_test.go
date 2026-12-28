@@ -3,9 +3,10 @@ package sections
 import (
 	"testing"
 	"time"
+	"unicode/utf8"
 
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-
 	"github.com/stretchr/testify/assert"
 
 	"github.com/YunusAndreasson/safina/internal/k8s"
@@ -132,4 +133,25 @@ func TestForwards_View_EmptyHasHelpfulHint(t *testing.T) {
 	body := f.View(80)
 	assert.Contains(t, body, "no active forwards")
 	assert.Contains(t, ansi.Strip(body), "f start on a pod or service")
+}
+
+func TestForwardsSelectedTargetStaysVisible(t *testing.T) {
+	f := Forwards{theme: theme.Default()}
+	rows := snaps("0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11")
+	for i := range rows {
+		rows[i].ContextName = "東京-👩‍💻-北欧-東京-東京-開発環境"
+		rows[i].TargetName = "payments-reconciliation-service-" + rows[i].ID
+	}
+	f.Refresh(rows)
+	f.MoveCursor(-1)
+	for _, w := range []int{48, 80, 89, 90, 120, 240} {
+		body := ansi.Strip(f.Body(w, 11))
+		assert.True(t, utf8.ValidString(body))
+		assert.LessOrEqual(t, lipgloss.Height(body), 11)
+		assert.LessOrEqual(t, lipgloss.Width(body), w)
+		assert.Contains(t, body, "▸ ")
+		assert.Contains(t, body, "-11")
+		assert.Contains(t, body, "/ns")
+		assert.Contains(t, body, "K stop")
+	}
 }

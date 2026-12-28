@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+
+	"github.com/YunusAndreasson/safina/internal/tui/textw"
 )
 
 // Crumb is one segment in a breadcrumb path. The optional KindGlyph and
@@ -52,17 +54,8 @@ func BreadcrumbRamped(crumbs []Crumb, w int, ramp []lipgloss.Style, sepStyle lip
 		if i == len(crumbs)-1 {
 			style = ramp[len(ramp)-1]
 		} else {
-			tier := i - (len(crumbs) - 1 - (len(ramp) - 1))
-			if tier < 0 {
-				tier = 0
-			}
-			if tier >= len(ramp)-1 {
-				tier = len(ramp) - 2
-				if tier < 0 {
-					tier = 0
-				}
-			}
-			style = ramp[tier]
+			tier := i - (len(crumbs) - len(ramp))
+			style = ramp[max(0, min(tier, len(ramp)-2))]
 		}
 		styledParts[i] = style.Render(raw)
 	}
@@ -70,25 +63,18 @@ func BreadcrumbRamped(crumbs []Crumb, w int, ramp []lipgloss.Style, sepStyle lip
 	sep := sepStyle.Render(sepText)
 
 	full := strings.Join(styledParts, sep)
-	if lipgloss.Width(full) <= w {
+	if textw.Width(full) <= w {
 		return full
 	}
 	dim := ramp[0]
 	ellipsis := dim.Render("…")
 	for keep := len(styledParts) - 1; keep >= 1; keep-- {
 		candidate := ellipsis + sep + strings.Join(styledParts[len(styledParts)-keep:], sep)
-		if lipgloss.Width(candidate) <= w {
+		if textw.Width(candidate) <= w {
 			return candidate
 		}
 	}
 	last := rawParts[len(rawParts)-1]
 	current := ramp[len(ramp)-1]
-	if lipgloss.Width(last) <= w {
-		return current.Render(last)
-	}
-	rs := []rune(last)
-	if w <= 1 {
-		return current.Render("…")
-	}
-	return current.Render(string(rs[:w-1]) + "…")
+	return current.Render(TruncMiddle(last, w, min(5, w/2)))
 }

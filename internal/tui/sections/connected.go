@@ -11,6 +11,7 @@ import (
 
 	"github.com/YunusAndreasson/safina/internal/k8s"
 	"github.com/YunusAndreasson/safina/internal/tui/components"
+	"github.com/YunusAndreasson/safina/internal/tui/textw"
 	"github.com/YunusAndreasson/safina/internal/tui/theme"
 	"github.com/YunusAndreasson/safina/internal/tui/tuictx"
 )
@@ -24,16 +25,16 @@ import (
 // (kind, ns, name) so cursor movement up a list of pods stays free of
 // repeated round-trips after the first visit.
 type Connected struct {
-	Focused                           bool
-	PanelTop, PanelHeight, PanelWidth int
-	cursor                            int
-	rowOffset                         int
-	renderedRefs                      []k8s.ConnectedRef
-	ref                               NodeRef
-	cancelFetch                       context.CancelFunc
-	snap                              *connectedSnapshot
-	cache                             map[string]*k8s.Connections
-	cacheRecency                      cacheRecency
+	Focused                                      bool
+	PanelTop, PanelLeft, PanelHeight, PanelWidth int
+	cursor                                       int
+	rowOffset                                    int
+	renderedRefs                                 []k8s.ConnectedRef
+	ref                                          NodeRef
+	cancelFetch                                  context.CancelFunc
+	snap                                         *connectedSnapshot
+	cache                                        map[string]*k8s.Connections
+	cacheRecency                                 cacheRecency
 }
 
 // connectedSnapshot is the kind-erased payload the render path consumes.
@@ -152,15 +153,19 @@ func (c *Connected) View(ctx *tuictx.Ctx, w, h int) string {
 	t := ctx.Theme
 	if c.snap == nil {
 		body := t.Idle.Render("Select a resource to see connections.")
-		return components.PanelWithAccent(t, "Connected", w, h, body, false, t.P.Dim, t.P.Dim)
+		return components.PageFrame(t, "Connected", w, h, body, t.P.FGFade, false)
 	}
 	body := c.renderBody(ctx, components.PanelContentWidth(w), h-2)
 	c.PanelHeight, c.PanelWidth = h, w
 	title := "Connected"
 	if c.snap.loading {
-		title = "Connected · " + ctx.Spinner.View() + " loading…"
+		title = "Connected · " + ctx.SpinnerView() + " loading…"
 	}
-	return components.PanelWithAccent(t, title, w, h, body, false, t.P.Pink, t.P.Pink)
+	accent := t.P.FGFade
+	if c.Focused {
+		accent = t.P.Cyan
+	}
+	return components.PageFrame(t, title, w, h, body, accent, false)
 }
 
 func (c *Connected) renderBody(ctx *tuictx.Ctx, innerW, innerH int) string {
@@ -234,7 +239,7 @@ func (c *Connected) renderGroups(t *theme.Theme, innerW, rows int) []string {
 			}
 			prefix := label + " "
 			if n > 0 {
-				prefix = strings.Repeat(" ", lipgloss.Width(prefix))
+				prefix = strings.Repeat(" ", textw.Width(prefix))
 			}
 			ref := group.refs[start+n]
 			c.renderedRefs = append(c.renderedRefs, ref)
@@ -249,8 +254,8 @@ func (c *Connected) renderGroups(t *theme.Theme, innerW, rows int) []string {
 			if c.Focused && c.cursor == groupOffset+start+n {
 				bg = t.Selected
 			}
-			row := bg.Foreground(t.P.Dim).Render(marker+prefix) + renderConnectedRow(t, ref, max(1, innerW-lipgloss.Width(marker+prefix)), bg)
-			row += bg.Render(strings.Repeat(" ", max(0, innerW-lipgloss.Width(row))))
+			row := bg.Foreground(t.P.Dim).Render(marker+prefix) + renderConnectedRow(t, ref, max(1, innerW-textw.Width(marker+prefix)), bg)
+			row += bg.Render(strings.Repeat(" ", max(0, innerW-textw.Width(row))))
 			lines = append(lines, truncate(row, innerW))
 		}
 		groupOffset += len(group.refs)

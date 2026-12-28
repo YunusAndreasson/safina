@@ -21,14 +21,16 @@ export const release = {
   /** The tag of the newest release without its "v" (say "0.1.0"), shown
    *  beside the downloads so a visitor can check what they get. Leave empty
    *  to show only the license, platforms and release notes. */
-  version: "0.1.0",
+  version: "0.5.0",
   repo: "https://github.com/YunusAndreasson/safina",
-  /** Linux only, for now: install.sh refuses anything else with the from-source line. */
+  /** Linux and macOS: install.sh refuses anything else with the from-source line. */
   install: "curl -fsSL https://safina.run/install.sh | sh",
   fromSource: "git clone https://github.com/YunusAndreasson/safina && cd safina && make install",
   assets: [
-    { os: "linux", arch: "amd64", label: "Linux, x86-64", file: "safina_linux_amd64.tar.gz" },
-    { os: "linux", arch: "arm64", label: "Linux, ARM64", file: "safina_linux_arm64.tar.gz" },
+    { os: "linux", arch: "amd64", label: "Linux x86-64", file: "safina_linux_amd64.tar.gz" },
+    { os: "linux", arch: "arm64", label: "Linux ARM64", file: "safina_linux_arm64.tar.gz" },
+    { os: "macos", arch: "arm64", label: "Apple silicon", file: "safina_darwin_arm64.tar.gz" },
+    { os: "macos", arch: "amd64", label: "Intel Mac", file: "safina_darwin_amd64.tar.gz" },
   ] satisfies ReleaseAsset[],
 };
 

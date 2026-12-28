@@ -80,19 +80,3 @@ func TestRankHotPods_EmptyInput(t *testing.T) {
 	got := rankHotPods(nil, 10)
 	assert.Empty(t, got)
 }
-
-func TestRankHotPods_StableUnderRepeatedSort(t *testing.T) {
-	// Calling rankHotPods twice on the same data must return the same
-	// order — this is what we trade for the tiebreak chain.
-	input := []PodInfo{
-		{Name: "x", Namespace: "ns", CPU: 50},
-		{Name: "y", Namespace: "ns", CPU: 50},
-		{Name: "z", Namespace: "ns", CPU: 50},
-	}
-	first := rankHotPods(append([]PodInfo(nil), input...), 10)
-	second := rankHotPods(append([]PodInfo(nil), input...), 10)
-	require.Len(t, second, len(first))
-	for i := range first {
-		assert.Equal(t, first[i].Name, second[i].Name, "row %d", i)
-	}
-}

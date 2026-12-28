@@ -23,6 +23,7 @@ import (
 	"github.com/YunusAndreasson/safina/internal/k8s"
 	"github.com/YunusAndreasson/safina/internal/metrics"
 	"github.com/YunusAndreasson/safina/internal/tui/components"
+	"github.com/YunusAndreasson/safina/internal/tui/textw"
 	"github.com/YunusAndreasson/safina/internal/tui/theme"
 	"github.com/YunusAndreasson/safina/internal/tui/tuictx"
 )
@@ -82,20 +83,28 @@ type treeRowSnapshot struct {
 	alphaSort            bool
 	rows                 []NodeRef
 	rowsReady            bool
+	appOrder, podOrder   []int
 	apps                 []k8s.AppInfo
 	pods                 []k8s.PodInfo
 	appsReady            bool
 	podsReady            bool
+	columns              *listColumns
 }
 
-// Tree is the breadcrumb-driven drill navigator that replaces the previous
-// Deployments + Pods two-panel layout.
+// Tree is the breadcrumb-driven drill navigator. Its path is the page
+// hierarchy: lists for places, resource pages for things (see page.go).
 type Tree struct {
 	MetricStore     metrics.Store
 	rowSnapshot     *treeRowSnapshot
 	resourceFilters map[string]string
 	Focused         bool
 	Loading         bool
+
+	// PageSubject makes the selection the page's own resource instead of
+	// the highlighted child row. The root model sets it while a resource
+	// page shows anything but its children tab, so verbs, the Inspector and
+	// the reading tabs all act on the thing the page is about.
+	PageSubject bool
 
 	// Refreshing is the "background reload in flight" flag — true while a
 	// refresh (manual R or auto-tick) is fetching new data and we already
@@ -146,13 +155,16 @@ type Tree struct {
 	cursor int
 
 	// metricsHist keeps a rolling buffer of recent CPU/Memory samples for
-	// each resource the tree has rendered, keyed as "kind/namespace/name".
+	// each resource the tree has rendered, keyed by kind, namespace and name.
 	// The renderer reads these to draw the inline sparkline next to the
 	// numeric value. Buffers grow over time as the root model re-pumps
 	// children at the auto-refresh interval; on the very first render the
 	// buffer has only one sample and the sparkline draws as a dim "─"
 	// until the trend has enough body to show.
-	metricsHist map[string]*metricSeries
+	metricsHist map[metricKey]*metricSeries
+
+	// listRows reuses rendered workload and pod rows between frames (see rowCache).
+	listRows rowCache
 
 	// nsHealthCache caches a namespace's app-health rollup keyed by name.
 	// Populated whenever SetChildren delivers apps for a namespace; the
@@ -219,7 +231,7 @@ func NewTree(c *tuictx.Ctx) Tree {
 	t := Tree{
 		cursorByKey:      make(map[string]int),
 		cache:            make(map[string]*Children),
-		metricsHist:      make(map[string]*metricSeries),
+		metricsHist:      make(map[metricKey]*metricSeries),
 		nsHealthCache:    make(map[string]nsHealthSummary),
 		healthPulse:      make(map[string]time.Time),
 		lastHealth:       make(map[string]k8s.Health),
@@ -447,9 +459,8 @@ func (t *Tree) isPulsing(kind, namespace, name string) bool {
 }
 
 // metricKey is the rolling-buffer map key for a resource's metric series.
-func metricKey(kind, namespace, name string) string {
-	return kind + "/" + namespace + "/" + name
-}
+// Keep the existing strings to avoid constructing a path for every sample.
+type metricKey struct{ kind, namespace, name string }
 
 // pushMetricReading records the latest CPU/Memory point for a resource
 // into the rolling buffers. Called from SetChildren whenever a fresh load
@@ -465,7 +476,7 @@ func (t *Tree) pushMetricReading(kind, namespace, name string, uid types.UID, r 
 	}
 	key := metrics.Key{Cluster: cluster, Kind: kind, Namespace: namespace, Name: name, UID: uid}
 	series := t.MetricStore.Add(key, r, now)
-	alias := metricKey(kind, namespace, name)
+	alias := metricKey{kind, namespace, name}
 	if old := t.metricsHist[alias]; old != nil && old.cpu.Series == series {
 		return
 	}
@@ -478,7 +489,7 @@ func (t *Tree) SelectedMetricSeries() *metrics.Series {
 	if kind == k8s.KindApp {
 		kind = ref.SubKind
 	}
-	s := t.metricsHist[metricKey(kind, ref.Namespace, ref.Name)]
+	s := t.metricsHist[metricKey{kind, ref.Namespace, ref.Name}]
 	if s == nil {
 		return nil
 	}
@@ -492,7 +503,7 @@ func (t *Tree) SelectedMetricSeries() *metrics.Series {
 // metricSeriesFor returns the rolling buffers for a resource if any have
 // been recorded. Returns nil pair when the renderer has nothing to draw.
 func (t *Tree) metricSeriesFor(kind, namespace, name string) (*components.MetricBuffer, *components.MetricBuffer) {
-	s, ok := t.metricsHist[metricKey(kind, namespace, name)]
+	s, ok := t.metricsHist[metricKey{kind, namespace, name}]
 	if !ok {
 		return nil, nil
 	}
@@ -655,7 +666,7 @@ func (t *Tree) YankPayload() string {
 		// don't have the pod's name on the ref alone, so fall back to the
 		// breadcrumb path if it's available.
 		if len(t.path) >= 2 {
-			pod := t.path[len(t.path)-1]
+			pod := t.ContainerPod()
 			if pod.Kind == k8s.KindPod && pod.Namespace != "" {
 				return pod.Namespace + "/" + pod.Name + "/" + ref.Name
 			}
@@ -680,6 +691,9 @@ func (t *Tree) Children() *Children { return t.children }
 // SelectedRef returns the NodeRef of the highlighted child, or zero value
 // when the level is empty.
 func (t *Tree) SelectedRef() NodeRef {
+	if ref, ok := t.subject(); ok {
+		return ref
+	}
 	if t.children != nil && t.cursor >= 0 {
 		switch t.children.Kind {
 		case k8s.KindApp:
@@ -709,6 +723,9 @@ func (t *Tree) SelectedRef() NodeRef {
 // renders apps; otherwise zero value and false. (Convenience for the action
 // dispatcher in the root model.)
 func (t *Tree) SelectedAppInfo() (k8s.AppInfo, bool) {
+	if _, ok := t.subject(); ok {
+		return t.subjectApp()
+	}
 	if t.children == nil || t.children.Kind != k8s.KindApp {
 		return k8s.AppInfo{}, false
 	}
@@ -722,6 +739,9 @@ func (t *Tree) SelectedAppInfo() (k8s.AppInfo, bool) {
 // SelectedPodInfo returns the highlighted PodInfo when the focus renders
 // pods; otherwise zero value and false.
 func (t *Tree) SelectedPodInfo() (k8s.PodInfo, bool) {
+	if _, ok := t.subject(); ok {
+		return t.subjectPod()
+	}
 	if t.children == nil || t.children.Kind != k8s.KindPod {
 		return k8s.PodInfo{}, false
 	}
@@ -737,6 +757,9 @@ func (t *Tree) SelectedPodInfo() (k8s.PodInfo, bool) {
 // the Schedulable bit off this so the C-toggle picks cordon vs uncordon
 // without an extra API round-trip.
 func (t *Tree) SelectedNodeInfo() (k8s.NodeInfo, bool) {
+	if _, ok := t.subject(); ok {
+		return t.subjectNode()
+	}
 	if t.children == nil || t.children.Kind != k8s.KindNode {
 		return k8s.NodeInfo{}, false
 	}
@@ -832,11 +855,9 @@ func (t *Tree) SetChildren(path []NodeRef, ch *Children) {
 	t.rowSnapshot = nil
 
 	if prev.Kind != "" {
-		for i, r := range t.visibleRows() {
-			if r.Kind == prev.Kind && r.SubKind == prev.SubKind && r.Name == prev.Name && r.Namespace == prev.Namespace {
-				t.cursor = i
-				return
-			}
+		if i := t.indexOfRow(prev); i >= 0 {
+			t.cursor = i
+			return
 		}
 	}
 
@@ -939,7 +960,7 @@ func (t *Tree) ResetForContextSwitch() {
 	t.cursorByKey = make(map[string]int)
 	// Samples and health summaries are cluster-scoped, even when resource
 	// names happen to match in another cluster.
-	t.metricsHist = make(map[string]*metricSeries)
+	t.metricsHist = make(map[metricKey]*metricSeries)
 	t.MetricStore.Reset()
 	t.nsHealthCache = make(map[string]nsHealthSummary)
 	t.healthPulse = make(map[string]time.Time)
@@ -1035,38 +1056,40 @@ func (t *Tree) updateFiltering(km tea.KeyPressMsg) tea.Cmd {
 // ── Render ───────────────────────────────────────────────────────────
 
 func (t *Tree) View(c *tuictx.Ctx, w, h int) string {
-	t.preparedRows()
 	th := c.Theme
-
-	// Title is a stable "Resource" label. The breadcrumb path lives in the
-	// topbar — that's where users instinctively look for "where am I", so
-	// putting it at the top of the screen frees this panel header from
-	// repeating itself on every drill.
-	innerW := components.PanelContentWidth(w)
+	// The title names what the list holds; the topbar's breadcrumb names
+	// where it is. While a reload is in flight the existing rows stay and a
+	// small spinner joins the title.
 	title := t.PanelTitle()
-	// Background-refresh feedback: while a reload is in flight (manual R
-	// or auto-tick) we keep the existing rows on screen and append a
-	// small spinner to the panel title — the operator sees "data is
-	// updating" without losing context. The PanelWithAccent loader-state
-	// branch (Loading=true && children==nil) still owns the empty-screen
-	// case; this is for the "we have data, refreshing it" case.
 	if t.refreshGate.Visible() && t.children != nil {
-		title = title + " " + c.Spinner.View()
+		title = title + " " + c.SpinnerView()
 	}
-
-	// Title goes Dim, not cyan-bold — it's a label, not a headline. The
-	// loudest text on this panel should be the data rows, and the loudest
-	// chrome accent should be the cyan border (focus marker). A cyan title
-	// stacked under the cyan logo in the topbar made both compete; pulling
-	// the title down to Dim reorders the hierarchy so the eye flows
-	// logo → breadcrumb → rows without the title interrupting.
-	render := func(content string) string {
-		if t.filter.Active() {
-			return components.PanelWithAccent(th, title, w, h, content, t.Focused, th.P.Pink, th.P.Dim)
-		}
-		return components.PanelWithAccent(th, title, w, h, content, t.Focused, th.P.Cyan, th.P.Dim)
+	accent := th.P.FGFade
+	if t.filter.Active() {
+		accent = th.P.Pink
 	}
+	content := t.Content(c, components.PanelContentWidth(w), h-1)
+	return components.PageFrame(th, title, w, h, content, accent, t.showWaterline())
+}
 
+// Body renders the list without its title rule, for a page whose location
+// row above already names it.
+func (t *Tree) Body(c *tuictx.Ctx, w, h int) string {
+	content := t.Content(c, components.PanelContentWidth(w), h)
+	return components.PageBody(c.Theme, w, h, strings.Split(content, "\n"), t.showWaterline())
+}
+
+// showWaterline: the waterline marks where real rows end; it never sits
+// under a loading, failed, empty or filtered-to-nothing list.
+func (t *Tree) showWaterline() bool {
+	return !t.Loading && t.LoadErr == nil && t.children != nil && t.visibleCount() > 0
+}
+
+// Content renders the rows (and the filter input while it is open) into
+// innerW × h cells with no frame, for a resource page's children tab where
+// the tab strip already names the list.
+func (t *Tree) Content(c *tuictx.Ctx, innerW, h int) string {
+	t.preparedRows()
 	// Resource-type lists have no table header.
 	reserved := 1
 	if t.appFolderRows() {
@@ -1075,25 +1098,15 @@ func (t *Tree) View(c *tuictx.Ctx, w, h int) string {
 	if t.filter.Active() {
 		reserved++
 	}
-	rowsAvail := h - 2 - reserved
-	if rowsAvail < 1 {
-		rowsAvail = 1
-	}
-
+	rowsAvail := max(1, h-reserved)
 	body := t.renderBody(c, innerW, rowsAvail)
-
-	parts := []string{}
-	if t.filter.Active() {
-		// Pin the filter input to the panel's content width so its trailing
-		// boundary doesn't shift between renders. Without this, the textinput
-		// emits a string sized to its content, and the diff renderer may leave
-		// stale cells (border glyphs) past the input's right edge after the
-		// filter closes.
-		t.filter.SetWidth(innerW)
-		parts = append(parts, t.filter.View())
+	if !t.filter.Active() {
+		return body
 	}
-	parts = append(parts, body)
-	return render(strings.Join(parts, "\n"))
+	// Pin the filter input to the content width so its trailing boundary
+	// doesn't shift between renders.
+	t.filter.SetWidth(innerW)
+	return t.filter.View() + "\n" + body
 }
 
 // BreadcrumbCrumbs returns the current path as a slice of components.Crumb
@@ -1258,7 +1271,7 @@ func (t *Tree) renderBody(c *tuictx.Ctx, innerW, rowsAvail int) string {
 		// Spinner only shows past the gate's ShowAfter threshold —
 		// fast cache hits go straight to rows.
 		if t.loadGate.Visible() {
-			return th.Idle.Render(c.Spinner.View() + " loading resources…")
+			return th.Idle.Render(c.SpinnerView() + " loading resources…")
 		}
 		return th.Idle.Render("…")
 	}
@@ -1284,7 +1297,7 @@ func (t *Tree) renderBody(c *tuictx.Ctx, innerW, rowsAvail int) string {
 		case apierrors.IsNotFound(t.LoadErr):
 			message = "Resource unavailable: " + message
 		}
-		return lipgloss.JoinVertical(lipgloss.Left,
+		return textw.JoinVertical(lipgloss.Left,
 			lipgloss.NewStyle().Foreground(th.P.Red).Render(ansi.Wrap("✗ "+message, max(1, innerW), "")), "",
 			th.Hint.Render(ansi.Wrap(hint, max(1, innerW), "")))
 	}
@@ -1293,7 +1306,7 @@ func (t *Tree) renderBody(c *tuictx.Ctx, innerW, rowsAvail int) string {
 	}
 
 	if t.filter.Value() != "" && t.visibleCount() == 0 {
-		return lipgloss.JoinVertical(lipgloss.Left,
+		return textw.JoinVertical(lipgloss.Left,
 			th.Idle.Render("No matching resources"),
 			th.Hint.Render("Change or clear the filter."))
 	}
@@ -1343,9 +1356,15 @@ func (t *Tree) preparedRows() *treeRowSnapshot {
 		kind = t.children.Kind
 	}
 	cached := t.rowSnapshot
-	if cached == nil || cached.children != t.children || cached.kind != kind || cached.pathKey != path || cached.query != query || cached.alphaSort != t.alphaSort {
+	if cached == nil || cached.children != t.children || cached.kind != kind || cached.pathKey != path || cached.alphaSort != t.alphaSort {
 		cached = &treeRowSnapshot{children: t.children, pathKey: path, query: query, kind: kind, alphaSort: t.alphaSort}
 		t.rowSnapshot = cached
+	} else if cached.query != query {
+		// The resource order is independent of fuzzy matching. Drop the
+		// previous matches and their layout while retaining only indices.
+		cached.query = query
+		cached.rows, cached.apps, cached.pods, cached.columns = nil, nil, nil, nil
+		cached.rowsReady, cached.appsReady, cached.podsReady = false, false, false
 	}
 	return cached
 }
@@ -1590,15 +1609,7 @@ func (t *Tree) renderAppRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
 	}
 	th := c.Theme
 	apps := t.filteredApps()
-	// Direct workload rows already have all data needed by the renderer.
-	// Only folder views need a separate reference list.
-	var rows []NodeRef
-	rowCount := len(apps)
-	if t.appFolderRows() {
-		rows = t.visibleRows()
-		rowCount = len(rows)
-	}
-	if rowCount == 0 {
+	if len(apps) == 0 {
 		return t.treeEmpty(c, "apps")
 	}
 
@@ -1609,28 +1620,18 @@ func (t *Tree) renderAppRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
 	// metric sparks); CPU/MEM only when at least one row has a real value
 	// (drops the column entirely on clusters where metrics-server is absent).
 	// Reclaimed cells flow into NAME so long deployment names stop truncating.
-	showNS := distinctAppNamespaces(apps) > 1
-	showHPA := anyAppHPA(apps)
-	showMetrics := innerW >= 50 && anyAppMetrics(apps)
+	stats := t.rowSnapshot.appColumns()
+	showNS, showHPA := stats.multipleNS, stats.hpa
+	showMetrics := innerW >= 50 && stats.metrics
 
 	tableW := innerW - components.EdgeTotal()
-	showKind := rows == nil
-	for _, ref := range rows {
-		if ref.Kind == k8s.KindApp {
-			showKind = true
-			break
-		}
-	}
-	kW := 0
-	if showKind {
-		kW = 6
-	}
 	const (
+		kW = 6
 		hW = 5
-		// cpuW / memW hold only the sparkline now — the numeric tail moved
-		// to the Inspector tile, where the right pane has room for the
-		// precise current value plus configured requests/limits. The
-		// per-row spark stays narrow so the list scans fast.
+		// cpuW / memW hold only the sparkline — the precise current value
+		// plus configured requests/limits live on the resource's Details
+		// and Metrics tabs. The per-row spark stays narrow so the list
+		// scans fast.
 		cpuW    = sparkWidth
 		memW    = sparkWidth
 		agW     = 5
@@ -1649,10 +1650,7 @@ func (t *Tree) renderAppRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
 	if !showHPA {
 		hpaW = 0
 	}
-	colsCount := 3 // NAME, H, AGE — always
-	if showKind {
-		colsCount++
-	}
+	colsCount := 4 // KIND, NAME, READY, AGE
 	if showNS {
 		colsCount++
 	}
@@ -1677,8 +1675,13 @@ func (t *Tree) renderAppRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
 			nsW--
 			continue
 		}
-		if showHPA && hpaW > 4 {
-			hpaW--
+		if showMetrics {
+			showMetrics = false
+			usedCpuW, usedMemW = 0, 0
+			colsCount -= 2
+			if showNS {
+				nsW = 10
+			}
 			continue
 		}
 		break
@@ -1688,6 +1691,7 @@ func (t *Tree) renderAppRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
 	if nW < nameMin {
 		nW = nameMin
 	}
+	nW, filler := snugName(nW, stats.longest, nameMin)
 
 	// Column order: KIND · NAME · NS? · H · CPU? · MEM? · HPA? · AGE.
 	// HPA sits in the same trailing slot Pods use for RST so the
@@ -1695,14 +1699,9 @@ func (t *Tree) renderAppRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
 	// vertically when the user drills from Workloads to Pods — the
 	// kind-specific column (HPA on apps, RST on pods) is the only
 	// thing that shifts in/out.
-	cols := []int{nW}
-	aligns := []components.Align{components.AlignLeft}
-	headerLabels := []string{"NAME"}
-	if showKind {
-		cols = append([]int{kW}, cols...)
-		aligns = append([]components.Align{components.AlignLeft}, aligns...)
-		headerLabels = append([]string{"KIND"}, headerLabels...)
-	}
+	cols := []int{kW, nW}
+	aligns := []components.Align{components.AlignLeft, components.AlignLeft}
+	headerLabels := []string{"KIND", "NAME"}
 	if showNS {
 		cols = append(cols, nsW)
 		aligns = append(aligns, components.AlignLeft)
@@ -1724,100 +1723,92 @@ func (t *Tree) renderAppRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
 	cols = append(cols, agW)
 	aligns = append(aligns, components.AlignRight)
 	headerLabels = append(headerLabels, "AGE")
+	var sp components.Spread
+	sp, cols, aligns, headerLabels, filler = spreadRow(cols, aligns, headerLabels, filler)
+	if filler > 0 {
+		cols = append(cols, filler)
+		aligns = append(aligns, components.AlignLeft)
+		headerLabels = append(headerLabels, "")
+	}
 	header := components.Header(th, headerLabels, cols, aligns)
 
-	start, end := components.VisibleRange(t.cursor, rowCount, rowsAvail-1)
-	out := []string{header}
-	// Compute how many rows precede the apps slice (a Cluster sentinel
-	// occupies index 0 when present), so we can map row index → app index.
-	appOffset := 0
-	for appOffset < len(rows) && rows[appOffset].Kind != k8s.KindApp {
-		appOffset++
-	}
+	start, end := components.VisibleRange(t.cursor, len(apps), rowsAvail-1)
+	out := make([]string, 1, end-start+1)
+	out[0] = header
+	layout := fmt.Sprint("apps", cols, showNS, showMetrics, showHPA)
+	defer t.listRows.endFrame()
 	for i := start; i < end; i++ {
-		ref := NodeRef{Kind: k8s.KindApp}
-		if rows != nil {
-			ref = rows[i]
-		}
+		a := &apps[i]
 		selected := i == t.cursor && t.Focused
 		bg := th.RowBgFor(i, selected)
-		if ref.Kind == k8s.KindClusterFold || ref.Kind == k8s.KindSystemFold ||
-			ref.Kind == k8s.KindConfigFold || ref.Kind == k8s.KindNetworkFold ||
-			ref.Kind == k8s.KindIngressFold || ref.Kind == k8s.KindSecretsFold ||
-			ref.Kind == k8s.KindStorageFold || ref.Kind == k8s.KindWorkloadsFold ||
-			ref.Kind == k8s.KindAllNamespacesFold || ref.Kind == k8s.KindNamespaceFolder ||
-			ref.Kind == k8s.KindCustomFold || ref.Kind == k8s.KindResourceBrowser {
-			vals := []string{th.NameStrongOn(components.TruncPad(ref.Display, nW), bg)}
-			if showKind {
-				vals = append([]string{""}, vals...)
-			}
-			for j := len(vals); j < len(cols); j++ {
-				vals = append(vals, "")
-			}
-			out = append(out, components.Row(th, vals, cols, aligns, selected, i))
-			continue
-		}
-		var a k8s.AppInfo
-		ai := i - appOffset
-		if ai >= 0 && ai < len(apps) {
-			a = apps[ai]
-		}
-		health := th.MetaOn(components.TruncPad(a.Ready, hW), bg)
-		if a.Health == k8s.HealthFailing {
-			health = bg.Foreground(th.P.Red).Bold(true).Render(components.TruncPad(a.Ready, hW))
-		}
-		if a.Health == k8s.HealthDegraded {
-			health = bg.Foreground(th.P.Yellow).Render(components.TruncPad(a.Ready, hW))
-		}
-		if t.isPulsing(k8s.KindApp, a.Namespace, a.Name) {
-			health = bg.Foreground(th.P.FG).Reverse(true).Render(components.TruncPad(a.Ready, hW))
-		}
-		if a.Ready == "" {
-			health = healthGlyphStyled(th, a.Health, bg, t.isPulsing(k8s.KindApp, a.Namespace, a.Name))
-		}
-		var hpaCell string
-		if a.HPA != nil {
-			hpaText := components.TruncPad(fmt.Sprintf("↕%d", a.HPA.Current), hpaW)
-			if a.HPA.PinnedAtMax {
-				hpaCell = bg.Foreground(th.P.Red).Bold(true).Render(hpaText)
-			} else {
-				hpaCell = th.MetaOn(hpaText, bg)
-			}
-		}
-		nameCell := th.NameStrongOn(components.TruncMiddlePad(a.Name, nW), bg)
-		ageCell := th.Age(a.Age, bg)
-
-		vals := []string{nameCell}
-		if showKind {
-			vals = append([]string{bg.Foreground(th.ResourceKindColor(a.Kind)).Render(appKindLabel(a.Kind))}, vals...)
-		}
-		if showNS {
-			vals = append(vals, th.MetaOn(components.TruncPad(a.Namespace, nsW), bg))
-		}
-		vals = append(vals, health)
+		pulse := t.isPulsing(k8s.KindApp, a.Namespace, a.Name)
+		var cpuCell, memCell, hpa string
 		if showMetrics {
 			cpuBuf, memBuf := t.metricSeriesFor(a.Kind, a.Namespace, a.Name)
-			vals = append(vals,
-				renderMetricCell(th, cpuBuf, bg, c.Stale),
-				renderMetricCell(th, memBuf, bg, c.Stale),
-			)
+			cpuCell = renderMetricCell(th, cpuBuf, bg, c.Stale)
+			memCell = renderMetricCell(th, memBuf, bg, c.Stale)
 		}
-		if showHPA {
-			vals = append(vals, hpaCell)
+		if a.HPA != nil {
+			hpa = strconv.Itoa(int(a.HPA.Current)) + strconv.FormatBool(a.HPA.PinnedAtMax)
 		}
-		vals = append(vals, ageCell)
+		key := rowKey(layout, strconv.FormatBool(selected), strconv.Itoa(i%2),
+			a.Kind, a.Name, a.Namespace, a.Ready, strconv.Itoa(int(a.Health)), strconv.FormatBool(pulse),
+			hpa, a.Age, cpuCell, memCell)
+		out = append(out, t.listRows.get(th, key, func() string {
+			var health string
+			ready := components.TruncPad(a.Ready, hW)
+			switch {
+			case a.Ready == "":
+				health = healthGlyphStyled(th, a.Health, bg, pulse)
+			case pulse:
+				health = bg.Foreground(th.P.FG).Reverse(true).Render(ready)
+			case a.Health == k8s.HealthFailing:
+				health = bg.Foreground(th.P.Red).Bold(true).Render(ready)
+			case a.Health == k8s.HealthDegraded:
+				health = bg.Foreground(th.P.Yellow).Render(ready)
+			default:
+				health = th.MetaOn(ready, bg)
+			}
+			var hpaCell string
+			if a.HPA != nil {
+				hpaText := components.TruncPad(fmt.Sprintf("↕%d", a.HPA.Current), hpaW)
+				if a.HPA.PinnedAtMax {
+					hpaCell = bg.Foreground(th.P.Red).Bold(true).Render(hpaText)
+				} else {
+					hpaCell = th.MetaOn(hpaText, bg)
+				}
+			}
+			nameCell := th.NameStrongOn(components.TruncMiddlePad(a.Name, nW), bg)
+			ageCell := th.Age(a.Age, bg)
 
-		out = append(out, components.Row(th, vals, cols, aligns, selected, i))
+			vals := []string{bg.Foreground(th.ResourceKindColor(a.Kind)).Render(appKindLabel(a.Kind)), nameCell}
+			if showNS {
+				vals = append(vals, th.MetaOn(components.TruncMiddlePad(a.Namespace, nsW), bg))
+			}
+			vals = append(vals, health)
+			if showMetrics {
+				vals = append(vals, cpuCell, memCell)
+			}
+			if showHPA {
+				vals = append(vals, hpaCell)
+			}
+			vals = append(vals, ageCell)
+			vals = sp.Vals(vals)
+			if filler > 0 {
+				vals = append(vals, "")
+			}
+
+			return components.Row(th, vals, cols, aligns, selected, i)
+		}))
 	}
 	return strings.Join(out, "\n")
 }
 
 // renderMetricCell renders the per-row CPU/MEM sparkline. The absolute
-// value used to sit next to the spark, but the left pane is the φ-small
-// side and a 4-cell spark already encodes the signal a list-scan needs
-// ("which app is hot?"). The Inspector tile carries the precise current
-// value (and requests/limits) for whichever row the cursor's on — that's
-// where you go for "how hot, exactly." The row's bg style threads through
+// value used to sit next to the spark, but a 4-cell spark already encodes
+// the signal a list-scan needs ("which app is hot?"). The resource page's
+// Details tab carries the precise current value (and requests/limits) —
+// that's where you go for "how hot, exactly." The row's bg style threads through
 // so the spark inherits stripe/select painting rather than punching a
 // terminal-default gap into the column.
 //
@@ -1840,61 +1831,69 @@ func renderMetricCell(th *theme.Theme, buf *components.MetricBuffer, bg lipgloss
 // theme.UtilColor's gradient). When `stale`, both the spark and the value
 // drop to a dim register so the whole cell reads as "old data" rather than
 // "this is live and 92%".
-func renderUtilMetricCell(th *theme.Theme, buf *components.MetricBuffer, value string, frac float64, bg lipgloss.Style, stale bool) string {
+func renderUtilMetricCell(th *theme.Theme, buf *components.MetricBuffer, value string, frac float64, bg lipgloss.Style, stale bool, width int) string {
 	if buf != nil && buf.Series != nil && buf.Series.Latest.Status(time.Now()) != metrics.Available {
 		value = "—"
 		stale = true
 	}
-	var spark string
+
 	var valStyle lipgloss.Style
 	if stale {
-		spark = components.SparklineDim(th, buf, sparkWidth, bg)
 		valStyle = bg.Foreground(th.P.Dim)
 	} else {
-		spark = components.Sparkline(th, buf, sparkWidth, bg)
 		valStyle = bg.Foreground(th.UtilColor(frac)).Bold(true)
 	}
 	val := valStyle.Render(components.TruncPad(value, 4))
-	gap := bg.Render(" ")
-	return spark + gap + val
+	if width <= 4 {
+		return val
+	}
+	draw := components.Sparkline
+	if stale {
+		draw = components.SparklineDim
+	}
+	return draw(th, buf, width-5, bg) + bg.Render(" ") + val
 }
 
-// distinctAppNamespaces counts the unique namespaces in the visible app list.
-// Used to decide whether the NS column carries any signal.
-func distinctAppNamespaces(apps []k8s.AppInfo) int {
-	if len(apps) == 0 {
-		return 0
-	}
-	seen := make(map[string]struct{}, len(apps))
-	for _, a := range apps {
-		seen[a.Namespace] = struct{}{}
-	}
-	return len(seen)
+// listColumns records facts about the filtered snapshot, independent of
+// terminal size. Resizing reuses these measurements but recomputes layout.
+type listColumns struct {
+	longest, ip, node                  int
+	multipleNS, metrics, hpa, restarts bool
 }
 
-// anyAppMetrics reports whether at least one app has live metrics. When
-// false (metrics-server unavailable / not yet propagated) the CPU/MEM
-// columns drop entirely.
-func anyAppMetrics(apps []k8s.AppInfo) bool {
-	for _, a := range apps {
-		if a.Metrics.Valid() || a.CPU > 0 || a.Memory > 0 {
-			return true
+func (rows *treeRowSnapshot) appColumns() *listColumns {
+	if rows.columns == nil {
+		col := &listColumns{}
+		for i := range rows.apps {
+			a := &rows.apps[i]
+			col.longest = max(col.longest, textw.Width(a.Name))
+			col.multipleNS = col.multipleNS || a.Namespace != rows.apps[0].Namespace
+			col.hpa = col.hpa || a.HPA != nil
+			col.metrics = col.metrics || a.Metrics.Valid() || a.CPU > 0 || a.Memory > 0
 		}
+		rows.columns = col
 	}
-	return false
+	return rows.columns
 }
 
-// anyAppHPA reports whether at least one app is autoscaled. The HPA column
-// is hidden when the entire visible set is statically-replica'd — otherwise
-// the 11-cell column sits empty between the health glyph and the metric
-// sparklines, reading as a misalignment rather than reserved space.
-func anyAppHPA(apps []k8s.AppInfo) bool {
-	for _, a := range apps {
-		if a.HPA != nil {
-			return true
+func (rows *treeRowSnapshot) podColumns() *listColumns {
+	if rows.columns == nil {
+		col := &listColumns{}
+		for i := range rows.pods {
+			p := &rows.pods[i]
+			col.longest = max(col.longest, textw.Width(p.Name))
+			col.multipleNS = col.multipleNS || p.Namespace != rows.pods[0].Namespace
+			col.restarts = col.restarts || p.Restarts > 0
+			col.metrics = col.metrics || p.Metrics.Valid() || p.CPU > 0 || p.Memory > 0
+			col.ip = max(col.ip, len(p.IP))
+			col.node = max(col.node, textw.Width(p.NodeName))
 		}
+		if col.node > 0 {
+			col.node = min(24, max(4, col.node))
+		}
+		rows.columns = col
 	}
-	return false
+	return rows.columns
 }
 
 func anyIngressHosts(ings []k8s.IngressInfo) bool {
@@ -1955,9 +1954,9 @@ func (t *Tree) renderPodRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
 	if len(pods) == 0 {
 		return t.treeEmpty(c, "pods")
 	}
-	showNS := distinctPodNamespaces(pods) > 1
-	showMetrics := innerW >= 50 && anyPodMetrics(pods)
-	showRST := anyPodRestarts(pods)
+	stats := t.rowSnapshot.podColumns()
+	showNS, showRST := stats.multipleNS, stats.restarts
+	showMetrics := innerW >= 50 && stats.metrics
 
 	tableW := innerW - components.EdgeTotal()
 	const (
@@ -2010,6 +2009,33 @@ func (t *Tree) renderPodRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
 	if nW < nameMin {
 		nW = nameMin
 	}
+	// A wide list adds what an on-caller reads first in a pod table, the way
+	// terminal Kubernetes tools lay it out: readiness, the state in words,
+	// the pod's address and the node it runs on. Names keep at least 48
+	// cells; the address, then the node, give way first.
+	readyW, statusW, ipW, nodeW := 0, hW, 0, 0
+	if wide := nW - 48; wide > 0 {
+		gapW := components.GapTotal(2)
+		want := []*int{&readyW, &statusW, &ipW, &nodeW}
+		size := []int{5, 18, stats.ip, stats.node}
+		for i, w := range size {
+			grow := w - *want[i]
+			if *want[i] == 0 {
+				grow += gapW
+			}
+			if w == 0 || grow > wide {
+				continue
+			}
+			*want[i] = w
+			wide -= grow
+			nW -= grow
+		}
+	}
+	nW, filler := snugName(nW, stats.longest, nameMin)
+	statusLabel := ""
+	if statusW > hW {
+		statusLabel = "STATUS"
+	}
 
 	// Column order: NAME · NS? · H · CPU? · MEM? · RST? · AGE.
 	cols := []int{nW}
@@ -2020,9 +2046,14 @@ func (t *Tree) renderPodRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
 		aligns = append(aligns, components.AlignLeft)
 		headerLabels = append(headerLabels, "NS")
 	}
-	cols = append(cols, hW)
+	if readyW > 0 {
+		cols = append(cols, readyW)
+		aligns = append(aligns, components.AlignRight)
+		headerLabels = append(headerLabels, "READY")
+	}
+	cols = append(cols, statusW)
 	aligns = append(aligns, components.AlignLeft)
-	headerLabels = append(headerLabels, "")
+	headerLabels = append(headerLabels, statusLabel)
 	if showMetrics {
 		cols = append(cols, usedCpuW, usedMemW)
 		aligns = append(aligns, components.AlignRight, components.AlignRight)
@@ -2033,80 +2064,139 @@ func (t *Tree) renderPodRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
 		aligns = append(aligns, components.AlignRight)
 		headerLabels = append(headerLabels, "RST")
 	}
+	if ipW > 0 {
+		cols = append(cols, ipW)
+		aligns = append(aligns, components.AlignLeft)
+		headerLabels = append(headerLabels, "IP")
+	}
+	if nodeW > 0 {
+		cols = append(cols, nodeW)
+		aligns = append(aligns, components.AlignLeft)
+		headerLabels = append(headerLabels, "NODE")
+	}
 	cols = append(cols, agW)
 	aligns = append(aligns, components.AlignRight)
 	headerLabels = append(headerLabels, "AGE")
+	var sp components.Spread
+	sp, cols, aligns, headerLabels, filler = spreadRow(cols, aligns, headerLabels, filler)
+	if filler > 0 {
+		cols = append(cols, filler)
+		aligns = append(aligns, components.AlignLeft)
+		headerLabels = append(headerLabels, "")
+	}
 	header := components.Header(th, headerLabels, cols, aligns)
 
 	start, end := components.VisibleRange(t.cursor, len(pods), rowsAvail-1)
 	out := []string{header}
+	// Everything a row's rendering reads besides the pod itself.
+	layout := fmt.Sprint("pods", cols, showNS, showMetrics, showRST, readyW, statusW, ipW, nodeW)
+	defer t.listRows.endFrame()
 	for i := start; i < end; i++ {
 		p := pods[i]
 		selected := i == t.cursor && t.Focused
 		bg := th.RowBgFor(i, selected)
-		nameCell := th.NameStrongOn(components.TruncMiddlePad(p.Name, nW), bg)
-		// StatusGlyph at maxW=1 collapses to just the colored dot (the
-		// abnormal-state word is dropped). Same shape Apps use for H.
-		statusCell := th.StatusGlyph(p.Status, 1, bg)
-		rstCell := th.RestartCount(int(p.Restarts), bg)
-		ageCell := th.Age(p.Age, bg)
-
-		vals := []string{nameCell}
-		if showNS {
-			vals = append(vals, th.MetaOn(components.TruncPad(p.Namespace, nsW), bg))
-		}
-		vals = append(vals, statusCell)
+		// Sparklines cache their own rendering; their output is part of the key.
+		var cpuCell, memCell string
 		if showMetrics {
 			cpuBuf, memBuf := t.metricSeriesFor(k8s.KindPod, p.Namespace, p.Name)
-			vals = append(vals,
-				renderMetricCell(th, cpuBuf, bg, c.Stale),
-				renderMetricCell(th, memBuf, bg, c.Stale),
-			)
+			cpuCell = renderMetricCell(th, cpuBuf, bg, c.Stale)
+			memCell = renderMetricCell(th, memBuf, bg, c.Stale)
 		}
-		if showRST {
-			vals = append(vals, rstCell)
-		}
-		vals = append(vals, ageCell)
-		out = append(out, components.Row(th, vals, cols, aligns, selected, i))
+		key := rowKey(layout, strconv.FormatBool(selected), strconv.Itoa(i%2),
+			p.Name, p.Namespace, p.Status, strconv.Itoa(int(p.Restarts)), p.Age, cpuCell, memCell,
+			strconv.Itoa(p.Ready), strconv.Itoa(p.Containers), p.IP, p.NodeName)
+		out = append(out, t.listRows.get(th, key, func() string {
+			nameCell := th.NameStrongOn(components.TruncMiddlePad(p.Name, nW), bg)
+			// StatusGlyph at maxW=1 collapses to just the colored dot (the
+			// abnormal-state word is dropped). Same shape Apps use for H.
+			statusCell := th.StatusGlyph(p.Status, 1, bg)
+			if statusW > hW {
+				statusCell = podStatusWord(th, p.Status, statusW, bg)
+			}
+			vals := []string{nameCell}
+			if showNS {
+				vals = append(vals, th.MetaOn(components.TruncMiddlePad(p.Namespace, nsW), bg))
+			}
+			if readyW > 0 {
+				ready := ""
+				if p.Containers > 0 {
+					ready = fmt.Sprintf("%d/%d", p.Ready, p.Containers)
+				}
+				st := bg.Foreground(th.P.FGFade)
+				if p.Ready < p.Containers {
+					st = bg.Foreground(th.P.Yellow).Bold(true)
+				}
+				vals = append(vals, st.Render(ready))
+			}
+			vals = append(vals, statusCell)
+			if showMetrics {
+				vals = append(vals, cpuCell, memCell)
+			}
+			if showRST {
+				vals = append(vals, th.RestartCount(int(p.Restarts), bg))
+			}
+			if ipW > 0 {
+				vals = append(vals, th.MetaOn(components.TruncPad(p.IP, ipW), bg))
+			}
+			if nodeW > 0 {
+				vals = append(vals, th.MetaOn(components.TruncMiddlePad(p.NodeName, nodeW), bg))
+			}
+			vals = append(vals, th.Age(p.Age, bg))
+			vals = sp.Vals(vals)
+			if filler > 0 {
+				vals = append(vals, "")
+			}
+			return components.Row(th, vals, cols, aligns, selected, i)
+		}))
 	}
 	return strings.Join(out, "\n")
 }
 
-func anyPodMetrics(pods []k8s.PodInfo) bool {
-	for _, p := range pods {
-		if p.Metrics.Valid() || p.CPU > 0 || p.Memory > 0 {
-			return true
-		}
+// snugName sizes a NAME column to its longest name plus a little air,
+// instead of all the spare width, so the columns after it sit beside the
+// names the way terminal tables read. The rest becomes a filler column at
+// the row's end (0 when there is none), which keeps the row full width.
+func snugName(nW, longest, nameMin int) (name, filler int) {
+	want := max(nameMin, longest+4)
+	slack := nW - want - components.GapTotal(2)
+	if slack <= 0 {
+		return nW, 0
 	}
-	return false
+	return want, slack
 }
 
-// distinctPodNamespaces counts the unique namespaces in the visible pod
-// list. The NS column kicks in only when pods span more than one — a
-// single-namespace drill (e.g. all pods of one deployment) suppresses
-// the column so NAME inherits the cells.
-func distinctPodNamespaces(pods []k8s.PodInfo) int {
-	if len(pods) == 0 {
-		return 0
+// spreadGrowMax caps how far a gap between columns widens, so a few
+// columns on a very wide screen stay a table rather than scattered words.
+const spreadGrowMax = 20
+
+// spreadRow shares the spare width snugName set aside between the columns,
+// k9s-style, and returns what is left for the filler column at the row's
+// end.
+func spreadRow(cols []int, aligns []components.Align, labels []string, filler int) (components.Spread, []int, []components.Align, []string, int) {
+	spare := 0
+	if filler > 0 {
+		spare = filler + components.GapTotal(2) // the filler's own gap
 	}
-	seen := make(map[string]struct{}, len(pods))
-	for _, p := range pods {
-		seen[p.Namespace] = struct{}{}
+	sp, cols, aligns, labels, left := components.SpreadColumns(cols, aligns, labels, spare, spreadGrowMax)
+	switch {
+	case left >= 2:
+		return sp, cols, aligns, labels, left - components.GapTotal(2)
+	case left == 1:
+		cols[len(cols)-1]++
 	}
-	return len(seen)
+	return sp, cols, aligns, labels, 0
 }
 
-// anyPodRestarts reports whether at least one pod has restarted. RST is
-// the textbook "watch for outliers" column — when every pod is at 0,
-// suppressing the column reclaims width and matches the affordance
-// (absence is the affirmation) the H column already uses.
-func anyPodRestarts(pods []k8s.PodInfo) bool {
-	for _, p := range pods {
-		if p.Restarts > 0 {
-			return true
-		}
+// podStatusWord is the STATUS cell of a wide pod list: the coloured dot and
+// the state in words. A healthy Running reads quietly; anything else takes
+// its status colour.
+func podStatusWord(th *theme.Theme, status string, w int, bg lipgloss.Style) string {
+	ink := bg.Foreground(th.StatusColor(status))
+	word := ink.Bold(true)
+	if status == "Running" || status == "Succeeded" {
+		word = bg.Foreground(th.P.FGFade)
 	}
-	return false
+	return ink.Render("● ") + word.Render(components.TruncPad(status, max(1, w-2)))
 }
 
 // renderContainerRows mirrors renderPodRows' visual register so a drill
@@ -2177,8 +2267,7 @@ func (t *Tree) renderContainerRows(c *tuictx.Ctx, innerW, rowsAvail int) string 
 		ci := cs[i]
 		selected := i == t.cursor && t.Focused
 		bg := th.RowBgFor(i, selected)
-		nameW := nW / 2
-		imgW := nW - nameW
+
 		// init/ephemeral containers keep their inline kind prefix on the name
 		// cell ([init], [eph]) — the K column carries the consistent
 		// "container" mark, and the inline tag carries the sub-kind nuance.
@@ -2186,8 +2275,10 @@ func (t *Tree) renderContainerRows(c *tuictx.Ctx, innerW, rowsAvail int) string 
 		if ci.Kind != "regular" {
 			namePrefix = th.MetaOn("["+shortKind(ci.Kind)+"] ", bg)
 		}
+		nameW := max(nW/2, textw.Width(namePrefix)+10)
+		imgW := nW - nameW
 		nameCell := namePrefix +
-			th.NameStrongOn(components.TruncPad(ci.Name, nameW-lipgloss.Width(namePrefix)), bg) +
+			th.NameStrongOn(components.TruncMiddlePad(ci.Name, nameW-textw.Width(namePrefix)), bg) +
 			th.MetaOn(components.TruncPad(" · "+ci.Image, imgW), bg)
 		// StatusGlyph(maxW=1) collapses to just the colored dot — same
 		// shape Apps and Pods use for H. The Inspector tile carries the
@@ -2210,7 +2301,7 @@ func (t *Tree) renderContainerRows(c *tuictx.Ctx, innerW, rowsAvail int) string 
 	return strings.Join(out, "\n")
 }
 
-// anyContainerRestarts mirrors anyPodRestarts: gates the RST column so
+// anyContainerRestarts gates the RST column so
 // it disappears when no container in view has restarted, reclaiming the
 // width for NAME · IMAGE.
 func anyContainerRestarts(cs []k8s.ContainerInfo) bool {
@@ -2231,6 +2322,14 @@ func anyContainerMetrics(cs []k8s.ContainerInfo) bool {
 	return false
 }
 
+// Keep percentages but drop both sparklines before squeezing node names.
+func fitNodeMetrics(name, metric int) (int, int) {
+	if name < 16 {
+		return name + 2*(metric-4), 4
+	}
+	return name, metric
+}
+
 func (t *Tree) renderPoolRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
 	th := c.Theme
 	pools := t.filteredPools()
@@ -2241,16 +2340,13 @@ func (t *Tree) renderPoolRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
 	const (
 		hW    = 1
 		nodes = 6
-		cpuW  = sparkWidth + 1 + 4 // sparkline + space + 4-char "100%"
-		memW  = sparkWidth + 1 + 4
 		podsW = 9
 	)
+	metricW := sparkWidth + 5
 	gaps := components.GapTotal(6)
-	nW := tableW - hW - nodes - cpuW - memW - podsW - gaps
-	if nW < 10 {
-		nW = 10
-	}
-	cols := []int{hW, nW, nodes, cpuW, memW, podsW}
+	nW := tableW - hW - nodes - 2*metricW - podsW - gaps
+	nW, metricW = fitNodeMetrics(nW, metricW)
+	cols := []int{hW, nW, nodes, metricW, metricW, podsW}
 	aligns := []components.Align{
 		components.AlignLeft, components.AlignLeft,
 		components.AlignRight, components.AlignRight, components.AlignRight, components.AlignRight,
@@ -2264,11 +2360,11 @@ func (t *Tree) renderPoolRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
 		selected := i == t.cursor && t.Focused
 		bg := th.RowBgFor(i, selected)
 		health := healthGlyphColored(th, p.Health, bg)
-		nameCell := th.NameStrongOn(components.TruncPad(p.Name, nW), bg)
+		nameCell := th.NameStrongOn(components.TruncMiddlePad(p.Name, nW), bg)
 		nodesCell := strconv.Itoa(p.Nodes)
 		cpuBuf, memBuf := t.metricSeriesFor(k8s.KindNodePool, "", p.Name)
-		cpuCell := renderUtilMetricCell(th, cpuBuf, pctOf(p.CPUUsed, p.CPUAlloc), fracOf(p.CPUUsed, p.CPUAlloc), bg, c.Stale)
-		memCell := renderUtilMetricCell(th, memBuf, pctOf(p.MemUsed, p.MemAlloc), fracOf(p.MemUsed, p.MemAlloc), bg, c.Stale)
+		cpuCell := renderUtilMetricCell(th, cpuBuf, pctOf(p.CPUUsed, p.CPUAlloc), fracOf(p.CPUUsed, p.CPUAlloc), bg, c.Stale, metricW)
+		memCell := renderUtilMetricCell(th, memBuf, pctOf(p.MemUsed, p.MemAlloc), fracOf(p.MemUsed, p.MemAlloc), bg, c.Stale, metricW)
 		pods := fmt.Sprintf("%d/%d", p.PodsCurrent, p.PodsMax)
 		out = append(out, components.Row(th,
 			[]string{health, nameCell, nodesCell, cpuCell, memCell, pods},
@@ -2291,24 +2387,23 @@ func (t *Tree) renderNodeRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
 	const (
 		hW   = 1
 		prW  = 4
-		cpuW = sparkWidth + 1 + 4 // sparkline + space + 4-char "100%"
-		memW = sparkWidth + 1 + 4
 		podW = 9
 		// Generated node names share a long pool prefix; below this the
 		// rows can't be told apart.
 		nameMin = 16
 	)
+	metricW := sparkWidth + 5
 	gaps := components.GapTotal(7)
 	stW, stLabel := 12, "STATUS"
-	nW := tableW - hW - stW - prW - cpuW - memW - podW - gaps
+	nW := tableW - hW - stW - prW - 2*metricW - podW - gaps
 	if nW < nameMin {
 		// STATUS collapses to its dot, as in the Pods table; the health
 		// glyph and the Inspector still say what is wrong.
 		nW += stW - 1
 		stW, stLabel = 1, ""
 	}
-	nW = max(nW, 10)
-	cols := []int{hW, nW, stW, prW, cpuW, memW, podW}
+	nW, metricW = fitNodeMetrics(nW, metricW)
+	cols := []int{hW, nW, stW, prW, metricW, metricW, podW}
 	aligns := []components.Align{
 		components.AlignLeft, components.AlignLeft, components.AlignLeft,
 		components.AlignLeft, components.AlignRight, components.AlignRight, components.AlignRight,
@@ -2326,8 +2421,8 @@ func (t *Tree) renderNodeRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
 		statusCell := th.StatusGlyph(n.Status, stW, bg)
 		pressureCell := renderPressureCell(th, n.Pressures, prW, bg)
 		cpuBuf, memBuf := t.metricSeriesFor(k8s.KindNode, "", n.Name)
-		cpuCell := renderUtilMetricCell(th, cpuBuf, pctOf(n.CPUUsed, n.CPUAlloc), fracOf(n.CPUUsed, n.CPUAlloc), bg, c.Stale)
-		memCell := renderUtilMetricCell(th, memBuf, pctOf(n.MemUsed, n.MemAlloc), fracOf(n.MemUsed, n.MemAlloc), bg, c.Stale)
+		cpuCell := renderUtilMetricCell(th, cpuBuf, pctOf(n.CPUUsed, n.CPUAlloc), fracOf(n.CPUUsed, n.CPUAlloc), bg, c.Stale, metricW)
+		memCell := renderUtilMetricCell(th, memBuf, pctOf(n.MemUsed, n.MemAlloc), fracOf(n.MemUsed, n.MemAlloc), bg, c.Stale, metricW)
 		pods := fmt.Sprintf("%d/%d", n.PodsCurrent, n.PodsMax)
 		out = append(out, components.Row(th,
 			[]string{health, nameCell, statusCell, pressureCell, cpuCell, memCell, pods},
@@ -2371,10 +2466,10 @@ func renderPressureCell(th *theme.Theme, pressures []string, width int, bg lipgl
 		b.WriteString(bg.Foreground(th.P.Red).Bold(true).Render(label))
 	}
 	out := b.String()
-	if lipgloss.Width(out) > width {
+	if textw.Width(out) > width {
 		return out
 	}
-	return out + bg.Width(width-lipgloss.Width(out)).Render("")
+	return out + bg.Width(width-textw.Width(out)).Render("")
 }
 
 func (t *Tree) renderConfigMapRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
@@ -2403,7 +2498,7 @@ func (t *Tree) renderConfigMapRows(c *tuictx.Ctx, innerW, rowsAvail int) string 
 		cm := cms[i]
 		selected := i == t.cursor && t.Focused
 		bg := th.RowBgFor(i, selected)
-		nameCell := th.NameStrongOn(components.TruncPad(cm.Name, nW), bg)
+		nameCell := th.NameStrongOn(components.TruncMiddlePad(cm.Name, nW), bg)
 		keysCell := th.MetaOn(strconv.Itoa(cm.Keys), bg)
 		ageCell := th.Age(cm.Age, bg)
 		out = append(out, components.Row(th,
@@ -2463,7 +2558,7 @@ func (t *Tree) renderServiceRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
 		s := svcs[i]
 		selected := i == t.cursor && t.Focused
 		bg := th.RowBgFor(i, selected)
-		nameCell := th.NameStrongOn(components.TruncPad(s.Name, nW), bg)
+		nameCell := th.NameStrongOn(components.TruncMiddlePad(s.Name, nW), bg)
 		typeCell := th.MetaOn(components.TruncPad(string(s.Type), typW), bg)
 		ipCell := th.MetaOn(components.TruncPad(s.ClusterIP, ipW), bg)
 		ageCell := th.Age(s.Age, bg)
@@ -2540,7 +2635,7 @@ func (t *Tree) renderIngressRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
 		ing := ings[i]
 		selected := i == t.cursor && t.Focused
 		bg := th.RowBgFor(i, selected)
-		nameCell := th.NameStrongOn(components.TruncPad(ing.Name, nW), bg)
+		nameCell := th.NameStrongOn(components.TruncMiddlePad(ing.Name, nW), bg)
 		classCell := th.MetaOn(components.TruncPad(ing.Class, classW), bg)
 		ageCell := th.Age(ing.Age, bg)
 		cells := []string{nameCell}
@@ -2581,7 +2676,7 @@ func (t *Tree) renderSecretRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
 		s := secrets[i]
 		selected := i == t.cursor && t.Focused
 		bg := th.RowBgFor(i, selected)
-		nameCell := th.NameStrongOn(components.TruncPad(s.Name, nW), bg)
+		nameCell := th.NameStrongOn(components.TruncMiddlePad(s.Name, nW), bg)
 		typeCell := th.MetaOn(components.TruncPad(shortSecretType(string(s.Type)), typW), bg)
 		keysCell := th.MetaOn(strconv.Itoa(s.Keys), bg)
 		ageCell := th.Age(s.Age, bg)
@@ -2602,33 +2697,16 @@ func (t *Tree) renderPVCRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
 	const (
 		agW  = 5
 		stW  = 8
-		capW = 7
+		capW = 8
 		scW  = 10
 		volW = 22
 	)
 	// VOLUME column: hidden when every PVC is unbound (e.g. Pending
 	// fleet) so the column doesn't sit empty between CLASS and AGE.
-	showVolume := anyPVCVolume(pvcs)
-	colsCount := 5
+	nW := tableW - stW - capW - scW - agW - components.GapTotal(5)
+	showVolume := anyPVCVolume(pvcs) && nW-volW-1 >= 10
 	if showVolume {
-		colsCount = 7
-	}
-	gaps := components.GapTotal(colsCount)
-	nW := tableW - stW - capW - scW - agW - gaps
-	if showVolume {
-		nW -= volW
-	}
-	if nW < 10 {
-		// Drop VOLUME first if we can't keep the name column readable.
-		if showVolume {
-			showVolume = false
-			colsCount = 6
-			gaps = components.GapTotal(colsCount)
-			nW = tableW - stW - capW - scW - agW - gaps
-		}
-		if nW < 10 {
-			nW = 10
-		}
+		nW -= volW + 1 // include the extra gap
 	}
 	var (
 		cols    []int
@@ -2652,14 +2730,14 @@ func (t *Tree) renderPVCRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
 		p := pvcs[i]
 		selected := i == t.cursor && t.Focused
 		bg := th.RowBgFor(i, selected)
-		nameCell := th.NameStrongOn(components.TruncPad(p.Name, nW), bg)
+		nameCell := th.NameStrongOn(components.TruncMiddlePad(p.Name, nW), bg)
 		statusCell := th.StatusGlyph(string(p.Status), stW, bg)
 		capCell := th.MetaOn(components.TruncPad(capacityText(p.Capacity), capW), bg)
 		scCell := th.MetaOn(components.TruncPad(p.StorageClass, scW), bg)
 		ageCell := th.Age(p.Age, bg)
 		cells := []string{nameCell, statusCell, capCell, scCell}
 		if showVolume {
-			volCell := th.MetaOn(components.TruncPad(p.VolumeName, volW), bg)
+			volCell := th.MetaOn(components.TruncMiddlePad(p.VolumeName, volW), bg)
 			cells = append(cells, volCell)
 		}
 		cells = append(cells, ageCell)
@@ -2678,7 +2756,7 @@ func (t *Tree) renderPVRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
 	const (
 		agW    = 5
 		stW    = 8
-		capW   = 7
+		capW   = 8
 		claimW = 24
 		accW   = 6
 		rclW   = 7
@@ -2759,7 +2837,7 @@ func (t *Tree) renderPVRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
 		p := pvs[i]
 		selected := i == t.cursor && t.Focused
 		bg := th.RowBgFor(i, selected)
-		nameCell := th.NameStrongOn(components.TruncPad(p.Name, nW), bg)
+		nameCell := th.NameStrongOn(components.TruncMiddlePad(p.Name, nW), bg)
 		statusCell := th.StatusGlyph(string(p.Status), stW, bg)
 		capCell := th.MetaOn(components.TruncPad(capacityText(p.Capacity), capW), bg)
 		ageCell := th.Age(p.Age, bg)
@@ -2837,10 +2915,10 @@ func (t *Tree) renderGenericRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
 		r := items[i]
 		selected := i == t.cursor && t.Focused
 		bg := th.RowBgFor(i, selected)
-		nameCell := th.NameStrongOn(components.TruncPad(r.Name, nW), bg)
+		nameCell := th.NameStrongOn(components.TruncMiddlePad(r.Name, nW), bg)
 		vals := []string{nameCell}
 		if showNS {
-			vals = append(vals, th.MetaOn(components.TruncPad(r.Namespace, nsW), bg))
+			vals = append(vals, th.MetaOn(components.TruncMiddlePad(r.Namespace, nsW), bg))
 		}
 		vals = append(vals, th.MetaOn(components.TruncPad(r.Status, stW), bg), th.Age(r.Age, bg))
 		out = append(out, components.Row(th, vals, cols, aligns, selected, i))
@@ -2876,10 +2954,37 @@ func (t *Tree) renderInfrastructureRows(c *tuictx.Ctx, innerW, rowsAvail int) st
 		selected := i == t.cursor && t.Focused
 		bg := th.RowBgFor(i, selected)
 		out = append(out, components.Row(th,
-			[]string{th.NameStrongOn(components.TruncPad(ref.Display, nW), bg)},
+			[]string{withFoldHint(th, th.NameStrongOn(ref.Display, bg), ref.Display, ref.Kind, nW, bg)},
 			cols, aligns, selected, i))
 	}
 	return strings.Join(out, "\n")
+}
+
+// foldHint says what a place holds when its name alone doesn't. With no
+// detail pane beside the list, the row itself carries the explanation.
+func foldHint(kind string) string {
+	switch kind {
+	case k8s.KindAllNamespacesFold:
+		return "every user namespace in one list"
+	case k8s.KindInfrastructureFold:
+		return "nodes and system namespaces"
+	case k8s.KindClusterFold:
+		return "node pools and their nodes"
+	case k8s.KindSystemFold:
+		return "kube-system and other platform namespaces"
+	}
+	return ""
+}
+
+// withFoldHint pads a rendered name to w cells, adding the place's hint in
+// dim ink when it fits whole.
+func withFoldHint(th *theme.Theme, rendered, plain, kind string, w int, bg lipgloss.Style) string {
+	hint := foldHint(kind)
+	const gap = 3
+	if hint == "" || textw.Width(plain)+gap+textw.Width(hint) > w {
+		return components.TruncPad(rendered, w)
+	}
+	return components.TruncPad(rendered+bg.Render(strings.Repeat(" ", gap))+bg.Foreground(th.P.Dim).Render(hint), w)
 }
 
 // renderNamespaceFolderRows renders the cluster-root level: the All
@@ -2926,7 +3031,7 @@ func (t *Tree) renderNamespaceFolderRows(c *tuictx.Ctx, innerW, rowsAvail int) s
 		switch ref.Kind {
 		case k8s.KindNamespaceFolder:
 			ns := nsByName[ref.Name]
-			nameCell := th.NameStrongOn(components.TruncPad(ref.Name, nW), bg)
+			nameCell := th.NameStrongOn(components.TruncMiddlePad(ref.Name, nW), bg)
 			ageCell := th.Age(ns.Age, bg)
 			pip, cnt := nsHealthCells(th, t.nsHealthCache[ref.Name], bg)
 			out = append(out, components.Row(th,
@@ -2935,7 +3040,7 @@ func (t *Tree) renderNamespaceFolderRows(c *tuictx.Ctx, innerW, rowsAvail int) s
 		case k8s.KindAllNamespacesFold:
 			// "All" is the on-caller fast path — keep it bold like the
 			// namespace folders so it competes for the cursor's attention.
-			vals := []string{th.NameStrongOn(components.TruncPad(ref.Display, nW), bg)}
+			vals := []string{withFoldHint(th, th.NameStrongOn(ref.Display, bg), ref.Display, ref.Kind, nW, bg)}
 			for j := 1; j < len(cols); j++ {
 				vals = append(vals, "")
 			}
@@ -2945,7 +3050,7 @@ func (t *Tree) renderNamespaceFolderRows(c *tuictx.Ctx, innerW, rowsAvail int) s
 			// dim so it sits below the namespace list as a category
 			// escape hatch, not a peer of the workload namespaces.
 			dim := bg.Foreground(th.P.Dim)
-			vals := []string{dim.Render(components.TruncPad(ref.Display, nW))}
+			vals := []string{withFoldHint(th, dim.Render(ref.Display), ref.Display, ref.Kind, nW, bg)}
 			for j := 1; j < len(cols); j++ {
 				vals = append(vals, "")
 			}
@@ -2982,7 +3087,7 @@ func (t *Tree) renderNamespaceRows(c *tuictx.Ctx, innerW, rowsAvail int) string 
 		ns := nss[i]
 		selected := i == t.cursor && t.Focused
 		bg := th.RowBgFor(i, selected)
-		nameCell := th.NameStrongOn(components.TruncPad(ns.Name, nW), bg)
+		nameCell := th.NameStrongOn(components.TruncMiddlePad(ns.Name, nW), bg)
 		ageCell := th.Age(ns.Age, bg)
 		pip, cnt := nsHealthCells(th, t.nsHealthCache[ns.Name], bg)
 		out = append(out, components.Row(th,
@@ -3081,8 +3186,11 @@ func (t *Tree) renderContextRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
 	}
 	gaps := components.GapTotal(colsCount)
 	nW := tableW - kW - cW - uW - gaps
-	if nW < 10 {
-		nW = 10
+	if nW < 16 && showCluster && showUser {
+		// Share the shortfall across the two reference columns.
+		cW -= (16 - nW) / 2
+		uW -= (16 - nW + 1) / 2
+		nW = 16
 	}
 
 	cols := []int{kW, nW}
@@ -3120,13 +3228,13 @@ func (t *Tree) renderContextRows(c *tuictx.Ctx, innerW, rowsAvail int) string {
 		} else {
 			kindCell = bg.Foreground(th.P.Dim).Render(" ")
 		}
-		nameCell := th.NameStrongOn(components.TruncPad(ci.Name, nW), bg)
+		nameCell := th.NameStrongOn(components.TruncMiddlePad(ci.Name, nW), bg)
 		vals := []string{kindCell, nameCell}
 		if showCluster {
-			vals = append(vals, th.MetaOn(components.TruncPad(ci.Cluster, cW), bg))
+			vals = append(vals, th.MetaOn(components.TruncMiddlePad(ci.Cluster, cW), bg))
 		}
 		if showUser {
-			vals = append(vals, th.MetaOn(components.TruncPad(ci.User, uW), bg))
+			vals = append(vals, th.MetaOn(components.TruncMiddlePad(ci.User, uW), bg))
 		}
 		out = append(out, components.Row(th, vals, cols, aligns, selected, i))
 	}
@@ -3147,30 +3255,16 @@ func (t *Tree) computeFilteredApps() []k8s.AppInfo {
 		return nil
 	}
 	apps := t.children.Apps
-	if q := t.filter.Value(); q != "" {
-		var less func(*k8s.AppInfo, *k8s.AppInfo) bool
-		if t.alphaSort {
-			less = appAlphaLess
-		}
-		return filterTreeRows(apps, q, func(a *k8s.AppInfo) string { return a.Name }, less)
+	cached := t.preparedRows()
+	if t.alphaSort && cached.appOrder == nil {
+		cached.appOrder = treeOrder(len(apps), func(i, j int) bool {
+			if apps[i].Kind != apps[j].Kind {
+				return apps[i].Kind < apps[j].Kind
+			}
+			return apps[i].Name < apps[j].Name
+		})
 	}
-	if t.alphaSort {
-		return sortAppsAlpha(apps)
-	}
-	return apps
-}
-
-func appAlphaLess(a, b *k8s.AppInfo) bool {
-	if a.Kind != b.Kind {
-		return a.Kind < b.Kind
-	}
-	return a.Name < b.Name
-}
-
-func sortAppsAlpha(in []k8s.AppInfo) []k8s.AppInfo {
-	out := append([]k8s.AppInfo(nil), in...)
-	sort.Slice(out, func(i, j int) bool { return appAlphaLess(&out[i], &out[j]) })
-	return out
+	return filterTreeRows(apps, cached.query, func(a *k8s.AppInfo) string { return a.Name }, cached.appOrder)
 }
 
 func (t *Tree) filteredPods() []k8s.PodInfo {
@@ -3187,31 +3281,20 @@ func (t *Tree) computeFilteredPods() []k8s.PodInfo {
 		return nil
 	}
 	pods := t.children.Pods
-	if q := t.filter.Value(); q != "" {
-		var less func(*k8s.PodInfo, *k8s.PodInfo) bool
-		if !t.alphaSort {
-			less = podHealthLess
+	cached := t.preparedRows()
+	if !t.alphaSort && cached.podOrder == nil {
+		health := make([]k8s.Health, len(pods))
+		for i := range pods {
+			health[i] = k8s.PodHealth(pods[i])
 		}
-		return filterTreeRows(pods, q, func(p *k8s.PodInfo) string { return p.Name }, less)
+		cached.podOrder = treeOrder(len(pods), func(i, j int) bool {
+			if health[i] != health[j] {
+				return health[i] < health[j]
+			}
+			return pods[i].Name < pods[j].Name
+		})
 	}
-	if !t.alphaSort {
-		return sortPodsHealth(pods)
-	}
-	return pods
-}
-
-func podHealthLess(a, b *k8s.PodInfo) bool {
-	hi, hj := k8s.PodHealth(*a), k8s.PodHealth(*b)
-	if hi != hj {
-		return hi < hj
-	}
-	return a.Name < b.Name
-}
-
-func sortPodsHealth(in []k8s.PodInfo) []k8s.PodInfo {
-	out := append([]k8s.PodInfo(nil), in...)
-	sort.Slice(out, func(i, j int) bool { return podHealthLess(&out[i], &out[j]) })
-	return out
+	return filterTreeRows(pods, cached.query, func(p *k8s.PodInfo) string { return p.Name }, cached.podOrder)
 }
 
 func (t *Tree) filteredContainers() []k8s.ContainerInfo {

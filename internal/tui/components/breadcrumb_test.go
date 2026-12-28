@@ -17,7 +17,7 @@ func TestBreadcrumbRamped_NeverExceedsWidth(t *testing.T) {
 	}
 	sep := lipgloss.NewStyle()
 
-	pieces := []string{"a", "ab", "abc", "x", "longer", "verylonglabel"}
+	pieces := []string{"a", "ab", "abc", "x", "longer", "verylonglabel", "界界界界界界", "👩‍💻-é-東京"}
 	for _, w := range []int{1, 2, 3, 4, 5, 10, 20, 50, 100} {
 		for n := 1; n <= 5; n++ {
 			crumbs := make([]Crumb, n)

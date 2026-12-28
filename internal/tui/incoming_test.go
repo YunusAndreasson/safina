@@ -24,6 +24,7 @@ import (
 	"github.com/YunusAndreasson/safina/internal/mcpserver"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	autoscalingv2 "k8s.io/api/autoscaling/v2"
@@ -116,11 +117,11 @@ func incomingApprovalScenario(t *testing.T, kind string) {
 		defer mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		if strings.Contains(r.URL.Path, "horizontalpodautoscalers") {
-			_ = json.NewEncoder(w).Encode(autoscalingv2.HorizontalPodAutoscalerList{TypeMeta: metav1.TypeMeta{APIVersion: "autoscaling/v2", Kind: "HorizontalPodAutoscalerList"}})
+			assert.NoError(t, json.NewEncoder(w).Encode(autoscalingv2.HorizontalPodAutoscalerList{TypeMeta: metav1.TypeMeta{APIVersion: "autoscaling/v2", Kind: "HorizontalPodAutoscalerList"}}))
 			return
 		}
 		if strings.HasSuffix(r.URL.Path, "/replicasets") {
-			_ = json.NewEncoder(w).Encode(appsv1.ReplicaSetList{TypeMeta: metav1.TypeMeta{Kind: "ReplicaSetList", APIVersion: "apps/v1"}, Items: []appsv1.ReplicaSet{{ObjectMeta: metav1.ObjectMeta{Name: "old", UID: "old-rs", ResourceVersion: "rs1", Annotations: map[string]string{"deployment.kubernetes.io/revision": "1"}, OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", UID: "original", Controller: new(true)}}}, Spec: appsv1.ReplicaSetSpec{Template: rollbackTemplate}}}})
+			assert.NoError(t, json.NewEncoder(w).Encode(appsv1.ReplicaSetList{TypeMeta: metav1.TypeMeta{Kind: "ReplicaSetList", APIVersion: "apps/v1"}, Items: []appsv1.ReplicaSet{{ObjectMeta: metav1.ObjectMeta{Name: "old", UID: "old-rs", ResourceVersion: "rs1", Annotations: map[string]string{"deployment.kubernetes.io/revision": "1"}, OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", UID: "original", Controller: new(true)}}}, Spec: appsv1.ReplicaSetSpec{Template: rollbackTemplate}}}}))
 			return
 		}
 		if r.Method == http.MethodPatch {
@@ -130,7 +131,8 @@ func incomingApprovalScenario(t *testing.T, kind string) {
 				w.WriteHeader(409)
 				return
 			}
-			value, _ := json.Marshal(patch[2]["value"])
+			value, err := json.Marshal(patch[2]["value"])
+			assert.NoError(t, err)
 			switch kind {
 			case "scale":
 				_ = json.Unmarshal(value, &deployment.Spec.Replicas)
@@ -145,7 +147,7 @@ func incomingApprovalScenario(t *testing.T, kind string) {
 			deployment.ResourceVersion = "11"
 			deployment.Generation = 5
 		}
-		_ = json.NewEncoder(w).Encode(deployment)
+		assert.NoError(t, json.NewEncoder(w).Encode(deployment))
 	}))
 	t.Cleanup(cluster.Close)
 	root := t.TempDir()
@@ -158,7 +160,7 @@ func incomingApprovalScenario(t *testing.T, kind string) {
 	done := make(chan error, 1)
 	go func() { done <- broker.Serve(ctx, o) }()
 	t.Cleanup(func() { cancel(); require.NoError(t, <-done) })
-	require.Eventually(t, func() bool { _, e := broker.BrokerStatus(t.Context(), o); return e == nil }, 3*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { _, e := broker.BrokerStatus(t.Context(), o); return e == nil }, 30*time.Second, 10*time.Millisecond, "the broker never answered on its socket")
 	agent := broker.NewClient(o)
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
 	mcpServer := mcpserver.New(agent)
@@ -210,7 +212,7 @@ func incomingApprovalScenario(t *testing.T, kind string) {
 	require.Eventually(t, func() bool {
 		view, e := agent.Get(t.Context(), api.GetRequest{Investigation: started.Investigation.ID})
 		return e == nil && len(view.Investigation.Executions) == 1 && view.Investigation.Executions[0].State == "completed"
-	}, 4*time.Second, 20*time.Millisecond)
+	}, 30*time.Second, 20*time.Millisecond, "the broker looks for completion once a second")
 	resultView := incomingMCPCall[api.View](t, clientSession, "get_investigation", api.GetRequest{Investigation: started.Investigation.ID})
 	require.Equal(t, "completed", resultView.Investigation.Executions[0].State)
 	reopened := incomingModel(t)

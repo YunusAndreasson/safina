@@ -48,6 +48,25 @@ func TestPodResourceFolderIncludesStandalonePodsInOnlySelectedNamespace(t *testi
 	require.Equal(t, "standalone", ch.Pods[0].Name)
 }
 
+// A claim waiting for its volume is a normal state, not an error.
+func TestOpeningAClaimShowsItsVolumeOnceBound(t *testing.T) {
+	claim := func(name, volume string) *corev1.PersistentVolumeClaim {
+		return &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "shop"}, Spec: corev1.PersistentVolumeClaimSpec{VolumeName: volume}}
+	}
+	client := &k8s.Client{Clientset: fake.NewClientset(claim("bound", "disk"), claim("waiting", ""),
+		&corev1.PersistentVolume{ObjectMeta: metav1.ObjectMeta{Name: "disk"}})}
+	open := func(name string) []k8s.PVInfo {
+		ch, err := loadChildren(t.Context(), client, []NodeRef{{Kind: k8s.KindPVC, Name: name, Namespace: "shop"}}, nil, nil)
+		require.NoError(t, err, name)
+		require.Equal(t, k8s.KindPV, ch.Kind)
+		return ch.PVs
+	}
+	require.Empty(t, open("waiting"))
+	volumes := open("bound")
+	require.Len(t, volumes, 1)
+	require.Equal(t, "disk", volumes[0].Name)
+}
+
 func TestClusterResourceFolderDoesNotUseNamespaceEndpoint(t *testing.T) {
 	gvr := schema.GroupVersionResource{Group: "example.io", Version: "v1", Resource: "widgets"}
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{gvr: "WidgetList"},

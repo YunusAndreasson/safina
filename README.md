@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://safina.run">
-    <img src="site/public/og.jpg" alt="Safina's sail and name, with its Arabic name سفينة, over a container ship in a night storm: the Kubernetes TUI for teams that ship." width="760">
+    <img src="site/public/og.jpg" alt="Safina's sail and name, with its Arabic name سفينة, over a container ship in a night storm: the Kubernetes TUI for teams that ship fast." width="760">
   </a>
 </p>
 
@@ -48,14 +48,15 @@ keys.
 
 ## Features
 
-- **Jump to what's broken.** `n` goes to the next failing workload; `l`, `e`,
-  `h` and `m` open its logs, events, hot pods and CPU and memory charts.
+- **Jump to what's broken.** `n` goes to the next failing workload; `d`, `l`,
+  `h` and `m` open its state and recent events, logs, hot pods and CPU and
+  memory charts.
 - **Chat.** Press `i` and ask what's wrong. The model gets the resource you're
   on and what you've already tried, and answers with keys to press. It can't
   press them itself.
 - **Barbarossa mode.** Lowercase reads, uppercase writes: every key that
-  changes the cluster needs Shift, and an edit shows its diff before it's
-  applied.
+  changes the cluster needs Shift, except k9s's `e` for edit, which shows its
+  diff before it's applied.
 - **Rollout watch.** A scale, restart or edit is followed until its pods are
   ready.
 - **Logbook.** The logs and events you read and every write you made, kept on

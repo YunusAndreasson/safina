@@ -12,6 +12,7 @@ import (
 
 	"github.com/YunusAndreasson/safina/internal/k8s"
 	"github.com/YunusAndreasson/safina/internal/tui/components"
+	"github.com/YunusAndreasson/safina/internal/tui/textw"
 	"github.com/YunusAndreasson/safina/internal/tui/theme"
 	"github.com/YunusAndreasson/safina/internal/tui/tuictx"
 )
@@ -113,8 +114,8 @@ func (s *Events) SetSize(termW, termH int) {
 	s.recomputeViewportSize()
 }
 
-// SetPaneSize sizes the section for inline rendering inside the workspace
-// body area (innerW × innerH). The workspace pane owns the outer border;
+// SetPaneSize sizes the section for inline rendering as a resource page's
+// tab body (innerW × innerH). The page owns the header and tabs;
 // modalW/H are back-computed so existing chrome math (ModalChrome = 4)
 // resolves the viewport to (innerW, innerH-2). See logs.SetPaneSize.
 func (s *Events) SetPaneSize(innerW, innerH int) {
@@ -131,11 +132,10 @@ func (s *Events) SetPaneSize(innerW, innerH int) {
 
 // Body returns unframed content for the workspace tab embedding.
 func (s *Events) Body(c *tuictx.Ctx) string {
-	return lipgloss.JoinVertical(lipgloss.Left,
-		s.renderStatusRow(c),
-		s.viewportBlock(c),
-		s.renderKeysRow(),
-	)
+	if row, ok := components.FilterRow(c.Theme, s.filter); ok {
+		return textw.JoinVertical(lipgloss.Left, row, s.viewportBlock(c))
+	}
+	return s.viewportBlock(c)
 }
 
 // PaneTitle returns the workspace tab title.
@@ -143,15 +143,25 @@ func (s *Events) PaneTitle() string { return s.name }
 
 func (s *Events) recomputeViewportSize() {
 	inner := components.PanelContentWidth(s.modalW)
+	widthChanged := s.vp.Width() != inner
 	s.vp.SetWidth(inner)
-	h := s.modalH - components.ModalChrome
+	h := s.modalH - 2
+	if s.filter.Active() || s.filter.Value() != "" {
+		h--
+	}
 	if h < 3 {
 		h = 3
 	}
+	heightChanged := s.vp.Height() != h
 	s.vp.SetHeight(h)
 	s.filter.SetWidth(components.ModalFilterWidth(s.modalW))
-	// Re-render rows since column widths changed.
-	s.refreshContent()
+	// The parent supplies the pane size on every paint. Only a new
+	// column width changes the text of an already formatted event.
+	if widthChanged {
+		s.refreshContent()
+	} else if heightChanged {
+		s.vp.SetYOffset(s.vp.YOffset())
+	}
 }
 
 func (s *Events) recomputeFilter() {
@@ -187,7 +197,7 @@ func (s *Events) refreshContent() {
 	countW := 5
 	for _, idx := range s.filtered {
 		if s.items[idx].Count > 1 {
-			countW = max(countW, ansi.StringWidth(fmt.Sprintf(" ×%d", s.items[idx].Count)))
+			countW = max(countW, textw.StringWidth(fmt.Sprintf(" ×%d", s.items[idx].Count)))
 		}
 	}
 	var b strings.Builder
@@ -201,7 +211,7 @@ func (s *Events) refreshContent() {
 }
 
 func (s *Events) renderRow(e k8s.EventInfo, w int) string {
-	return s.renderRowWithCountWidth(e, w, max(5, ansi.StringWidth(fmt.Sprintf(" ×%d", e.Count))))
+	return s.renderRowWithCountWidth(e, w, max(5, textw.StringWidth(fmt.Sprintf(" ×%d", e.Count))))
 }
 
 func (s *Events) renderRowWithCountWidth(e k8s.EventInfo, w, countW int) string {
@@ -212,10 +222,6 @@ func (s *Events) renderRowWithCountWidth(e k8s.EventInfo, w, countW int) string 
 	}
 	// HumanDuration uses at most five cells for compact Kubernetes ages.
 	age := lipgloss.NewStyle().Width(9).Align(lipgloss.Right).Render(e.Age + " ago")
-	meta := t.Meta.Render(age) + "  " + typeStyle.Render(lipgloss.NewStyle().Width(7).Render(e.Type)) + "  " + t.NameStrong.Render(e.Reason)
-	if e.Count > 1 {
-		meta += t.Meta.Render(fmt.Sprintf("  ×%d", e.Count))
-	}
 	message := strings.Join(strings.Fields(e.Message), " ")
 	if !s.wrap {
 		kind := lipgloss.NewStyle().Width(7).Render(e.Type)
@@ -227,6 +233,10 @@ func (s *Events) renderRowWithCountWidth(e k8s.EventInfo, w, countW int) string 
 		}
 		prefix := t.Meta.Render(age) + " " + typeStyle.Render(kind) + " " + t.NameStrong.Render(reason) + t.Meta.Render(lipgloss.NewStyle().Width(countW).Render(count)) + "  "
 		return ansi.Truncate(prefix+message, w, "…")
+	}
+	meta := t.Meta.Render(age) + "  " + typeStyle.Render(lipgloss.NewStyle().Width(7).Render(e.Type)) + "  " + t.NameStrong.Render(e.Reason)
+	if e.Count > 1 {
+		meta += t.Meta.Render(fmt.Sprintf("  ×%d", e.Count))
 	}
 	return ansi.Wrap(meta, w, "") + "\n" + indent(ansi.Wrap(message, max(1, w-2), ""), "  ")
 }
@@ -271,7 +281,8 @@ func (s *Events) Update(msg tea.Msg, c *tuictx.Ctx) (tea.Cmd, bool) {
 
 	case key.Matches(km, c.Keys.Wrap):
 		s.wrap = !s.wrap
-		s.vp.SoftWrap = s.wrap
+		// renderRowWithCountWidth already wraps and indents the message.
+		// The viewport can scroll those physical lines directly.
 		s.refreshContent()
 		return nil, false
 	}
@@ -315,10 +326,11 @@ func (s *Events) viewportBlock(c *tuictx.Ctx) string {
 	default:
 		st.Loaded = true
 	}
-	return components.CenteredViewportBlock(c.Theme, c.Spinner.View(), s.vp, st)
+	return components.CenteredViewportBlock(c.Theme, c.SpinnerView, s.vp, st)
 }
 
-func (s *Events) renderStatusRow(c *tuictx.Ctx) string {
+// Indicators is the events' count for the right end of the tab rule.
+func (s *Events) Indicators() []components.Indicator {
 	indicators := make([]components.Indicator, 0, 1)
 	if s.filter.Value() != "" {
 		indicators = append(indicators, components.Indicator{
@@ -329,19 +341,19 @@ func (s *Events) renderStatusRow(c *tuictx.Ctx) string {
 			Text: fmt.Sprintf("%d events", len(s.items)),
 		})
 	}
-	return components.RenderModalStatusBar(c.Theme, s.modalW, s.filter, indicators)
+	return indicators
 }
 
-func (s *Events) renderKeysRow() string {
+// Hints lists the events' keys for the footer.
+func (s *Events) Hints() []components.KeyDesc {
 	wrapDesc := "full messages"
 	if s.wrap {
 		wrapDesc = "compact rows"
 	}
-	return components.RenderModalKeysRow(s.theme, []components.KeyDesc{
+	return []components.KeyDesc{
 		{Key: "/", Desc: "filter"},
 		{Key: "r", Desc: "refresh"},
 		{Key: "w", Desc: wrapDesc},
-		{Key: "j/k", Desc: "scroll"},
 		{Key: "ctrl+l", Desc: "clear"},
-	})
+	}
 }
