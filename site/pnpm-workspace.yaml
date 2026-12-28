@@ -6,7 +6,15 @@ overrides:
 # only in minimatch 11. ESLint's packages, the only users here, still ask for
 # ^10; they call nothing that 11 removed (makeRe, regexp, AST, matchOne).
 # Drop this once @eslint/config-array allows 11.
-  minimatch: 11.0.3
+  minimatch: ^11.0.8
+# svgo 4.1, which astro brings in, still asks for css-select 6 with css-what 7
+# and domutils 3. The advisories against those (GHSA-67qx-9g9r-35qr,
+# GHSA-qx47-vpjg-465w, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff and
+# GHSA-4x64-245j-54h4) are fixed only in the next majors, whose
+# breaking change is ESM only. Drop these once svgo allows them.
+  css-select: ^7.0.0
+  css-what: ^8.1.0
+  domutils: ^4.1.2
 
 # wrangler (the deploy, `pnpm ship`) brings esbuild and workerd, which ship
 # their native binaries through install scripts.
