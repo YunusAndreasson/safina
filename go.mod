@@ -10,7 +10,7 @@ require (
 	github.com/NimbleMarkets/ntcharts/v2 v2.12.0
 	github.com/alecthomas/chroma/v2 v2.27.0
 	github.com/charmbracelet/x/ansi v0.12.2
-	github.com/dlclark/regexp2/v2 v2.16.0
+	github.com/dlclark/regexp2/v2 v2.16.2
 	github.com/google/gnostic-models v0.7.3
 	github.com/hexops/gotextdiff v1.0.3
 	github.com/itchyny/gojq v0.12.21
