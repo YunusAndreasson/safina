@@ -13,12 +13,9 @@ not "AI slop" to be cleaned up.
   changes it (twice so far, both in Nov 2026: "console" became "TUI", then
   "ship" became "ship fast", so the line carries safina's speed, which the
   hero's lede and the Speed section back with numbers).
-- It appears in five places on the site, and all five must agree: the hero
-  headline (`site/src/components/Opening.astro`), the page title and meta
-  description (`site/src/pages/index.astro`), the social card
-  (`site/scripts/og.html`, rendered to `site/public/og.jpg` by
-  `site/scripts/og.sh`) and the card's alt text (`site/src/layouts/Base.astro`).
-  The app's welcome screen carries it too (`internal/tui/sections/welcome.go`).
+- `TestTaglineIsTheSameInTheAppAndOnTheSite` (`internal/tui/sections`) lists
+  the places it appears and fails when one of them differs. After a change to
+  the social card, render `site/public/og.jpg` again with `site/scripts/og.sh`.
 - "TUI" because the audience knows the genre (k9s, lazygit) and can't mistake
   it for a web console, and "TUI for teams" alliterates; "terminal" stays in
   the meta description ("A terminal UI for Kubernetes") and the social card.

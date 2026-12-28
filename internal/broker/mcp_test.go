@@ -134,7 +134,7 @@ func TestMCPInvestigatesAndObservesAllOperatorActions(t *testing.T) {
 		require.Eventually(t, func() bool {
 			v, e := client.Get(t.Context(), api.GetRequest{Investigation: id})
 			return e == nil && v.Investigation.Executions[len(v.Investigation.Executions)-1].State == "completed"
-		}, 3*time.Second, 20*time.Millisecond)
+		}, 30*time.Second, 20*time.Millisecond, "%s: the broker looks for completion once a second", kind)
 		current = callTool[api.View](t, session, "get_investigation", api.GetRequest{Investigation: id})
 		require.Equal(t, "completed", current.Investigation.Executions[len(current.Investigation.Executions)-1].State)
 	}

@@ -256,12 +256,12 @@ func loadChildren(ctx context.Context, client *k8s.Client, path []NodeRef, cfgUs
 		if err != nil {
 			return nil, err
 		}
-		pv, err := k8s.GetPVByName(ctx, client.Clientset, pvc.Spec.VolumeName)
-		if err != nil {
-			return nil, err
-		}
 		pvs := []k8s.PVInfo{}
-		if pv != nil {
+		if pvc.Spec.VolumeName != "" { // Empty until the claim is bound.
+			pv, err := k8s.GetPVByName(ctx, client.Clientset, pvc.Spec.VolumeName)
+			if err != nil {
+				return nil, err
+			}
 			pvs = append(pvs, *pv)
 		}
 		return &Children{Kind: k8s.KindPV, PVs: pvs}, nil

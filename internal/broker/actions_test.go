@@ -15,6 +15,7 @@ import (
 	"github.com/YunusAndreasson/safina/internal/history"
 	inv "github.com/YunusAndreasson/safina/internal/investigation"
 	"github.com/YunusAndreasson/safina/internal/investigation/store"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	autoscalingv2 "k8s.io/api/autoscaling/v2"
@@ -38,11 +39,11 @@ func TestAllTemplateActionsPreserveReviewedChange(t *testing.T) {
 				defer mu.Unlock()
 				w.Header().Set("Content-Type", "application/json")
 				if strings.Contains(r.URL.Path, "horizontalpodautoscalers") {
-					_ = json.NewEncoder(w).Encode(autoscalingv2.HorizontalPodAutoscalerList{TypeMeta: metav1.TypeMeta{Kind: "HorizontalPodAutoscalerList", APIVersion: "autoscaling/v2"}})
+					assert.NoError(t, json.NewEncoder(w).Encode(autoscalingv2.HorizontalPodAutoscalerList{TypeMeta: metav1.TypeMeta{Kind: "HorizontalPodAutoscalerList", APIVersion: "autoscaling/v2"}}))
 					return
 				}
 				if strings.HasSuffix(r.URL.Path, "replicasets") {
-					_ = json.NewEncoder(w).Encode(appsv1.ReplicaSetList{TypeMeta: metav1.TypeMeta{Kind: "ReplicaSetList", APIVersion: "apps/v1"}, Items: []appsv1.ReplicaSet{rs}})
+					assert.NoError(t, json.NewEncoder(w).Encode(appsv1.ReplicaSetList{TypeMeta: metav1.TypeMeta{Kind: "ReplicaSetList", APIVersion: "apps/v1"}, Items: []appsv1.ReplicaSet{rs}}))
 					return
 				}
 				if r.Method == http.MethodPatch {
@@ -55,7 +56,8 @@ func TestAllTemplateActionsPreserveReviewedChange(t *testing.T) {
 						w.WriteHeader(409)
 						return
 					}
-					value, _ := json.Marshal(patches[2]["value"])
+					value, err := json.Marshal(patches[2]["value"])
+					assert.NoError(t, err)
 					switch kind {
 					case "image":
 						_ = json.Unmarshal(value, &c.deployment.Spec.Template.Spec.Containers[0].Image)
@@ -67,7 +69,7 @@ func TestAllTemplateActionsPreserveReviewedChange(t *testing.T) {
 					c.deployment.Generation++
 					c.deployment.ResourceVersion = "11"
 				}
-				_ = json.NewEncoder(w).Encode(c.deployment)
+				assert.NoError(t, json.NewEncoder(w).Encode(c.deployment))
 			}))
 			defer endpoint.Close()
 			// Replace the fixture's config and start a new investigation pinned to it.

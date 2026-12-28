@@ -52,9 +52,12 @@ func (s *stubDiscovery) ServerPreferredNamespacedResources() ([]*metav1.APIResou
 func (s *stubDiscovery) ServerVersion() (*version.Info, error) {
 	return &version.Info{}, nil
 }
-func (s *stubDiscovery) OpenAPISchema() (*openapi_v2.Document, error) { return nil, nil }
-func (s *stubDiscovery) OpenAPIV3() openapi.Client                    { return nil }
-func (s *stubDiscovery) WithLegacy() discovery.DiscoveryInterface     { return s }
+
+func (s *stubDiscovery) OpenAPISchema() (*openapi_v2.Document, error) {
+	return &openapi_v2.Document{}, nil
+}
+func (s *stubDiscovery) OpenAPIV3() openapi.Client                { return nil }
+func (s *stubDiscovery) WithLegacy() discovery.DiscoveryInterface { return s }
 
 func fakeDisco(_ *testing.T, lists []*metav1.APIResourceList) discovery.DiscoveryInterface {
 	return &stubDiscovery{resources: lists}

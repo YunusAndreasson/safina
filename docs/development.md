@@ -20,19 +20,19 @@ cp bin/safina /usr/local/bin/
 
 ## Requirements
 
-- Go 1.27.3+ (CI reads the version from `go.mod`)
+- Go 1.27.5+ (CI reads the version from `go.mod`)
 - For source builds: Python 3.12+, a C compiler, and pkg-config; CGO must be enabled.
   `make` downloads checksum-verified Zig and Ghostty sources into `.build/libghostty`
   and builds the static terminal library. The first build can take several minutes.
   The bootstrap supports Linux/macOS on x86-64/ARM64. CI verifies on Linux and macOS,
   and releases build each platform on its own runner.
   Installed binaries do not require Zig or a separate libghostty shared library.
-- `make lint` / `make fmt` download and run golangci-lint 2.15.0
+- `make lint` / `make fmt` download and run golangci-lint 2.16.0
 - Access to a Kubernetes cluster (via kubeconfig)
 
-`k8s.io/kube-openapi` stays on the revision compatible with client-go 0.37.2.
-The newer November revision requires structured-merge-diff v7 and does not
-compile with Kubernetes' v6 types. Upgrade these together when client-go supports it.
+`k8s.io/kube-openapi` stays on the revision client-go's own `go.mod` names, and
+`modernc.org/libc` on the one sqlite's names. A newer revision of either can
+break the build or the database, so move each only with the module it belongs to.
 
 New benchmark profiles use Kubernetes 1.37.2 and pause 3.10.2. Existing profiles
 are not upgraded by the seed script. Re-record benchmark baselines after a

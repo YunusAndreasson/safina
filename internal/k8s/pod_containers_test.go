@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -36,7 +37,7 @@ func TestPodContainersAsksNoMetrics(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(pod)
+		assert.NoError(t, json.NewEncoder(w).Encode(pod))
 	}))
 	t.Cleanup(server.Close)
 	cs, err := kubernetes.NewForConfig(&rest.Config{Host: server.URL})

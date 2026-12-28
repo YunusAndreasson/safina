@@ -2,6 +2,7 @@ package k8s
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"slices"
 
@@ -15,6 +16,9 @@ import (
 // at launch, so a cluster kept its old credentials until safina restarted.
 // The kubeconfig is now re-read when a cluster is opened or retried, and only
 // a client whose entries changed is rebuilt.
+
+// ErrNoLoader is Reload's answer when the kubeconfig can't be re-read.
+var ErrNoLoader = errors.New("no kubeconfig loader")
 
 // SetKubeconfigLoader gives the manager the way to re-read the kubeconfig its
 // clients were built from. Without one, Reload does nothing.
@@ -36,10 +40,10 @@ func (m *Manager) SetNamespace(namespace string) {
 // Reload re-reads the kubeconfig and rebuilds the named context's client if
 // its entries changed since that client was built, keeping its informers
 // running if they were. An empty name only reads. It returns the kubeconfig
-// as read, for the caller's context list, or nil without a loader.
+// as read, for the caller's context list, or ErrNoLoader without a loader.
 func (m *Manager) Reload(name string) (*clientcmdapi.Config, error) {
 	if m == nil || m.load == nil {
-		return nil, nil
+		return nil, ErrNoLoader
 	}
 	raw, err := m.load()
 	if err != nil {

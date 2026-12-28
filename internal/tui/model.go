@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -562,6 +563,9 @@ func (m *Model) SetContexts(items []config.ContextInfo) {
 // refreshes the list.
 func (m *Model) rereadKubeconfig(name string) {
 	raw, err := m.ctx.Manager.Reload(name)
+	if errors.Is(err, k8s.ErrNoLoader) {
+		return
+	}
 	if err != nil {
 		debug.Errf("kubeconfig.reload_failed", "context", name, "err", err.Error())
 		m.recordNotification("kubeconfig: "+err.Error(), true)
