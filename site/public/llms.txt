@@ -1,0 +1,18 @@
+# Safina
+
+> Safina is a terminal user interface for Kubernetes on Linux and macOS. It helps operators inspect workloads, read logs and events, and review changes before applying them.
+
+## Using Safina
+
+- [Overview](https://safina.run/): What the tool does and how to get started.
+- [Workload tour](https://safina.run/#tour): Follow a failing pod through logs, events and metrics.
+- [Safety controls](https://safina.run/#safety): Read commands, write commands and confirmations.
+- [Logbook](https://safina.run/#logbook): What is saved locally and how to review a session.
+- [Optional chat](https://safina.run/#chat): How chat uses the current selection.
+- [Comparison](https://safina.run/#compare): Benchmark setup and results for the tasks shown.
+- [Frequently asked questions](https://safina.run/#questions): Differences from k9s, permissions and local files.
+- [Installation](https://safina.run/#install): Current release, supported architectures, checksums and source.
+
+## Optional
+
+- [Sitemap](https://safina.run/sitemap.xml)

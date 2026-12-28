@@ -4,10 +4,11 @@ import "../styles/global.css";
 
 interface Props {
   title: string;
+  homepage?: boolean;
   description: string;
 }
 
-const { title, description } = Astro.props;
+const { title, description, homepage = false } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site);
 const og = new URL("/og.jpg", Astro.site);
 const ogAlt =
@@ -30,8 +31,22 @@ const ogAlt =
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <link rel="describedby" type="text/plain" href="/llms.txt" />
+    <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
+    {homepage && (
+      <script
+        is:inline
+        type="application/ld+json"
+        set:html={JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "WebSite",
+          name: "Safina",
+          url: Astro.site?.href,
+        })}
+      />
+    )}
     <meta name="description" content={description} />
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#060d1a" />
