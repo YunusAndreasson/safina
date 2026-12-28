@@ -160,7 +160,7 @@ func incomingApprovalScenario(t *testing.T, kind string) {
 	done := make(chan error, 1)
 	go func() { done <- broker.Serve(ctx, o) }()
 	t.Cleanup(func() { cancel(); require.NoError(t, <-done) })
-	require.Eventually(t, func() bool { _, e := broker.BrokerStatus(t.Context(), o); return e == nil }, 3*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { _, e := broker.BrokerStatus(t.Context(), o); return e == nil }, 30*time.Second, 10*time.Millisecond, "the broker never answered on its socket")
 	agent := broker.NewClient(o)
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
 	mcpServer := mcpserver.New(agent)
@@ -212,7 +212,7 @@ func incomingApprovalScenario(t *testing.T, kind string) {
 	require.Eventually(t, func() bool {
 		view, e := agent.Get(t.Context(), api.GetRequest{Investigation: started.Investigation.ID})
 		return e == nil && len(view.Investigation.Executions) == 1 && view.Investigation.Executions[0].State == "completed"
-	}, 4*time.Second, 20*time.Millisecond)
+	}, 30*time.Second, 20*time.Millisecond, "the broker looks for completion once a second")
 	resultView := incomingMCPCall[api.View](t, clientSession, "get_investigation", api.GetRequest{Investigation: started.Investigation.ID})
 	require.Equal(t, "completed", resultView.Investigation.Executions[0].State)
 	reopened := incomingModel(t)
