@@ -49,6 +49,10 @@ prefix = cache / "native"
 # the cache, and on one of safina's release tags ghostty takes that tag for
 # its own and refuses to build ("tagged releases must be in vX.Y.Z format").
 env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(cache))
+source_tree = cache / ("ghostty-" + versions["ghostty_commit"])
+# Zig 0.17.0 and 0.17.1 crash when a build finds that it needs a package that
+# isn't downloaded yet, which is every build with an empty cache, CI included.
+subprocess.run([str(zig), "build", "--fetch=all"], cwd=source_tree, env=env, check=True)
 subprocess.run([str(zig), "build", *versions["native_flags"], "--prefix", str(prefix)],
-               cwd=cache / ("ghostty-" + versions["ghostty_commit"]), env=env, check=True)
+               cwd=source_tree, env=env, check=True)
 print("PKG_CONFIG_PATH=" + str(prefix / "lib" / "pkgconfig"))

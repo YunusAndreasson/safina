@@ -144,7 +144,7 @@ const boxes = cast ? (crops[cast.still] as { m?: number[]; f?: number[] }) : und
   /* The key that plays the frame's recording: one key in the tour's tray
      (global.css), so it reads as the same control as the tour's six. */
   .cast-play {
-    margin-top: 12px;
+    margin-top: var(--s1);
   }
   .cast-play button {
     display: inline-flex;
@@ -153,10 +153,11 @@ const boxes = cast ? (crops[cast.still] as { m?: number[]; f?: number[] }) : und
     min-height: 48px;
     padding: 5px 16px 5px 5px;
     border: 0;
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     background: transparent;
-    color: var(--fog);
+    color: var(--spray);
     font-size: var(--t-ui);
+    font-weight: var(--w-ui);
     cursor: pointer;
     transition:
       color 160ms,
@@ -172,12 +173,13 @@ const boxes = cast ? (crops[cast.still] as { m?: number[]; f?: number[] }) : und
       translate 90ms;
   }
   .cast-play button:hover {
-    color: var(--spray);
+    color: var(--foam);
     background: rgb(from var(--spray) r g b / 4%);
   }
   .cast-play button.is-playing .cap {
-    color: var(--beacon);
-    border-color: rgb(from var(--beacon) r g b / 55%);
+    color: var(--beacon-ink);
+    background: var(--beacon);
+    border-color: var(--beacon);
   }
   .cast-play button:active .cap,
   .cast-play button.is-pressed .cap {

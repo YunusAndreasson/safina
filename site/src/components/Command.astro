@@ -32,11 +32,10 @@ const steps = text.split(" && ").map((line) => {
   .command {
     position: relative;
     border-radius: var(--radius-frame);
-    background: var(--tn-bg);
+    background: var(--deep);
     box-shadow:
-      0 0 0 1px rgb(from var(--tn-fg) r g b / 11%),
-      0 1px 0 0 var(--tn-edge) inset,
-      0 30px 80px -40px rgb(from var(--tn-blue) r g b / 25%);
+      0 0 0 1px var(--hairline-strong),
+      0 1px 0 var(--surface-edge) inset;
   }
   .command__code {
     margin: 0;
@@ -48,7 +47,7 @@ const steps = text.split(" && ").map((line) => {
     font-family: var(--mono);
     font-size: var(--t-ui);
     line-height: 1.8;
-    color: var(--tn-fg);
+    color: var(--foam);
     scrollbar-width: thin;
     scrollbar-color: rgb(from var(--tn-fg) r g b / 25%) transparent;
   }
@@ -63,23 +62,22 @@ const steps = text.split(" && ").map((line) => {
   .command__line::before {
     content: "$";
     margin-right: 1.2ch;
-    /* The app's dim, lifted just enough to clear 3:1 on the terminal ground. */
-    color: oklch(from var(--tn-dim) calc(l + 0.06) c h);
+    color: var(--fog);
     user-select: none;
   }
   .command__copy {
     position: absolute;
-    top: 12px;
-    right: 12px;
+    top: 10px;
+    right: 10px;
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    height: 36px;
+    height: 44px;
     padding: 0 12px;
-    border-radius: 9px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--tn-edge);
-    background: var(--tn-bg2);
-    color: var(--tn-fg);
+    background: var(--shelf);
+    color: var(--foam);
     font-size: var(--t-micro);
     font-weight: var(--w-ui);
     cursor: pointer;
@@ -91,8 +89,8 @@ const steps = text.split(" && ").map((line) => {
     border-color: rgb(from var(--tn-fg) r g b / 36%);
   }
   .command__copy[data-state="done"] {
-    color: var(--tn-green);
-    border-color: rgb(from var(--tn-green) r g b / 40%);
+    color: var(--beacon);
+    border-color: rgb(from var(--beacon) r g b / 40%);
   }
 
   @media (width <= 640px) {

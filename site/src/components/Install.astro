@@ -32,7 +32,7 @@ const [avif, fallback] = await Promise.all([
     <div class="install__main">
       {
         release.available ? (
-          <p class="lede">One binary. On Linux or macOS, this line puts it in <code>~/.local/bin</code>, checked against the release’s SHA&#8209;256&nbsp;sums:</p>
+          <p class="lede">On Linux and macOS, the script verifies the SHA&#8209;256 checksum and installs safina in <code>~/.local/bin</code>.</p>
         ) : (
           <p class="lede">Binaries for macOS and Linux come with the first release, <i>in&nbsp;sha&nbsp;Allah</i>. Until then, build&nbsp;from&nbsp;source:</p>
         )
@@ -57,18 +57,18 @@ const [avif, fallback] = await Promise.all([
                 </li>
               ))}
             </ul>
-            <p class="quiet">The macOS binaries aren’t notarized. The script’s download runs as is, but one from your browser needs <code>xattr -d com.apple.quarantine safina</code> first. Anywhere else, run <code>make install</code> in a clone of the <a href={release.repo}>repo</a>, with Go 1.27 and Python&nbsp;3.</p>
+            <p class="quiet">The macOS binaries aren’t notarized. If you download one in a browser, run <code>xattr -d com.apple.quarantine safina</code> first. To build from <a href={release.repo}>source</a>, run <code>make install</code> with Go 1.27 and Python&nbsp;3.</p>
           </div>
         ) : (
           <p class="quiet">You’ll need Go 1.27 or newer and Python&nbsp;3.</p>
         )
       }
-      <p class="next">If <code>~/.local/bin</code> isn’t on your <code>PATH</code> yet, the script prints the line that adds it. Then run <code>safina</code> and pick a&nbsp;cluster.</p>
+      <p class="next">If the script prints a <code>PATH</code> command, run it. Then run <code>safina</code> and choose a&nbsp;cluster.</p>
     </div>
     <ul class="facts" role="list">
-      <li><strong>Runs on your machine.</strong> It reads the kubeconfig you already have, auth plugins included, and never writes&nbsp;to&nbsp;it.</li>
-      <li><strong>Nothing to install in the cluster.</strong> No in-cluster agent, operator or CRDs. Safina can only do what your RBAC lets&nbsp;you&nbsp;do.</li>
-      <li><strong>Chat is optional.</strong> It runs through the <code>claude</code> CLI you already have, so there’s no API key to&nbsp;set&nbsp;up.</li>
+      <li><strong>Runs on your machine.</strong> Safina uses your kubeconfig and auth plugins. It leaves the file&nbsp;unchanged.</li>
+      <li><strong>Nothing to install in the cluster.</strong> Safina uses your existing RBAC&nbsp;permissions.</li>
+      <li><strong>Chat is optional.</strong> It uses the <code>claude</code> CLI and your existing&nbsp;login.</li>
     </ul>
   </div>
   <p class="visually-hidden" aria-live="polite" data-copy-status></p>
@@ -123,7 +123,7 @@ const [avif, fallback] = await Promise.all([
     position: relative;
     z-index: 1;
     row-gap: var(--s2);
-    margin-top: calc(-1 * clamp(48px, 5vw, 96px));
+    margin-top: calc(-1 * var(--s3));
     padding-bottom: var(--s5);
 
     @media (width > 1100px) {
@@ -162,6 +162,8 @@ const [avif, fallback] = await Promise.all([
   /* What happens next, whichever way it arrived. */
   .next {
     margin-top: var(--s2);
+    padding-top: var(--s2);
+    border-top: 1px solid var(--hairline);
   }
 
   .install__main > :global(.command) {
@@ -169,21 +171,26 @@ const [avif, fallback] = await Promise.all([
   }
 
   .downloads__list {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 10px;
+
+    @media (640px < width <= 1100px) {
+      column-gap: var(--s3);
+    }
+    @media (width <= 640px) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
     margin-top: var(--s2);
     padding: 0;
     list-style: none;
   }
 
-  /* s4 from what's above them: the grid's row gap (s2) plus s3. The title
-     column's quiet second voice, a size under the reading text, so the
-     command beside them leads. */
+  /* Keep the facts quieter than the command beside them. */
   .facts {
     display: grid;
     gap: var(--s2);
-    margin-top: var(--s3);
+    margin-top: var(--s2);
     padding: 0;
     list-style: none;
     font-size: var(--t-ui);
@@ -201,6 +208,11 @@ const [avif, fallback] = await Promise.all([
     color: var(--foam);
   }
 
+  .downloads__list .btn {
+    width: 100%;
+    padding-inline: 4px;
+    font-size: var(--t-ui);
+  }
   @media (width <= 640px) {
     .band {
       aspect-ratio: 4 / 3;

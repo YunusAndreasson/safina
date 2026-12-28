@@ -39,6 +39,11 @@ const links = [
     z-index: 50;
     border-bottom: 1px solid transparent;
   }
+  .nav__inner > .wordmark {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
   .nav__inner {
     display: flex;
     align-items: center;
@@ -59,9 +64,9 @@ const links = [
   .nav__links a,
   .nav__repo {
     color: var(--spray);
-    font-weight: 400;
-    font-stretch: 125%;
-    letter-spacing: 0.08em;
+    font-weight: 520;
+    font-stretch: 112%;
+    letter-spacing: 0.025em;
     text-decoration: none;
     padding-block: 12px;
     transition: color 200ms var(--ease-out);
@@ -95,7 +100,7 @@ const links = [
     font-size: var(--t-ui);
   }
   .nav__cta {
-    min-height: 40px;
+    min-height: 44px;
     padding-inline: 1.1em;
     font-size: var(--t-ui);
   }
