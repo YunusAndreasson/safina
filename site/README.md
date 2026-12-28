@@ -70,25 +70,32 @@ changes `wrangler.jsonc`, `site` and `DOMAIN` in `ship.mjs` in one commit.
 variables, Actions: `CLOUDFLARE_ACCOUNT_ID`, and `CLOUDFLARE_API_TOKEN`, a
 token from the dashboard (My Profile, API Tokens) made from the "Edit
 Cloudflare Workers" template, limited to this account and the safina.run
-zone. Locally,
-`pnpm ship` uses `wrangler login` instead; CI is the normal way to deploy.
+zone. `pnpm ship:token` (`scripts/deploy-token.sh`) walks through it: it
+opens the dashboard page, takes the token at a hidden prompt, checks that it
+reaches `safina-site` and sees its domain, sets both secrets with `gh`, and
+offers one run of the workflow to prove it. Run it again when the token is
+rolled or expires. Locally, `pnpm ship` uses `wrangler login` instead; CI is
+the normal way to deploy.
 Without both secrets, as in a fork, the deploy job is skipped with a
 notice rather than failed.
 
 ## Releases
 
 A `v*` tag pushed to GitHub builds the Linux binaries (x86-64 and ARM64, on
-Ubuntu 22.04, needing glibc 2.34 or newer) and publishes them with a
-`checksums.txt` (`.github/workflows/release.yml`; run it by hand to build
-without publishing). `public/install.sh`, served at
-https://safina.run/install.sh, installs the latest one: it refuses macOS,
-musl and old glibc with the from-source line, verifies the archive's
+Ubuntu 22.04, needing glibc 2.34 or newer) and the macOS ones (Apple silicon
+and Intel, for macOS 13 or newer, ad-hoc signed and not notarized) and
+publishes them with a `checksums.txt` (`.github/workflows/release.yml`; run
+it by hand to build without publishing). `public/install.sh`, served at
+https://safina.run/install.sh, installs the latest one: it refuses other
+systems, musl, old glibc and macOS before 13 with the from-source line, verifies the archive's
 SHA-256 and writes only `~/.local/bin/safina`. The archive names are shared
 by the workflow, the script and `src/data/release.ts`; change them together.
 
 `src/data/release.ts` drives the install section: `available` (true since
 v0.1.0) leads with the one-line install and the archives, the visitor's
-platform first; bump `version` with each release. Tag first, then deploy the
+platform first; bump `version` with each release. Under the downloads, the
+next step says what the script prints at its end (`Run: safina`, or the
+line that puts `~/.local/bin` on `PATH`); change the two together. Tag first, then deploy the
 site, so the page never offers a release that doesn't exist yet.
 
 ## Screenshots and recordings
@@ -248,12 +255,14 @@ pyftsubset node_modules/@fontsource-variable/reem-kufi/files/reem-kufi-arabic-wg
 
 ## Voice
 
-The tagline is **"The Kubernetes TUI for teams that ship."** It is
+The tagline is **"The Kubernetes TUI for teams that ship fast."** It is
 the product's identity, not a stock phrase: safina is Arabic for ship, so
 "teams that ship" reads both ways, the team that ships software and the
 crew of a ship. "TUI" replaced "console" in Nov 2026 (the user's call): the
 site speaks to engineers who know the genre, "TUI" can't be read as a web
-console, and "TUI for teams" alliterates. "Terminal" stays in the meta
+console, and "TUI for teams" alliterates. "Fast" joined it later in Nov
+2026 (the user's call again): speed is the claim safina leads with, and the
+lede and the Speed section give it numbers. "Terminal" stays in the meta
 description ("A terminal UI for Kubernetes") and on the social card. It stands in the hero headline, the page title, the meta
 description, the social card (`scripts/og.html`, then `scripts/og.sh`) and
 its alt text (`Base.astro`). Never reword it, swap it for another line, or
@@ -279,12 +288,17 @@ that says what it does for you (`<Feature name heading>`).
 
 The nav follows Jakob's law: the words every product site uses, in page
 order, so it makes sense before the page does. Deep dive (the tour, named
-for the deep under the ship), Features (Chat to Also on board), Compare and
-FAQ, then the Get safina button, which stays put from the first frame. Each
-lights up in cyan while you're in its part (`aria-current`,
+for the deep under the ship), Features (Chat to Also on board), Speed and
+FAQ, then the Get safina button, which stays put from the first frame. Beside
+it, a plain GitHub link to the repo, as on every open-source tool's bar: a
+word in the names' quiet ink, never a star count (the user's call, Nov
+2026). It shows only where it stands two of the names' gaps clear of FAQ
+(721 to 1100px, and from 1260px); phones keep just the button. Each
+name lights up in cyan while you're in its part (`aria-current`,
 `src/scripts/nav.ts`), and each part shows the same word: the Deep dive
 label under the tour window, the feature names, and the eyebrows over
-Compare's and FAQ's titles. `copy-tells.mjs` fails the build's copy check
+Speed's and FAQ's titles. Also on board sits after Speed but belongs to
+Features, so it names its link with `data-nav="#features"`. `copy-tells.mjs` fails the build's copy check
 when a nav word has no match on the page. The hero holds no buttons: the
 bar has both. On wide screens it ends on the install line instead, the
 same command block as Get safina, as one block centred in the sky over the
@@ -347,14 +361,29 @@ smaller"). Every answer there is a claim about the code: retention days,
 what reaches the model, where files live. Recheck them when that code changes.
 The nav calls it FAQ, the eyebrow over its title; each question is an h3
 in the title voice, so a scan down the list reads the questions alone.
+Each question links to itself (its id is the question, hyphenated), so an
+answer can be passed on, say to a security team. A light `#` marks the link:
+hung in the margin on hover, after the question on touch, and cyan on the
+answer a link opened.
 
-Safina and k9s (`Compare.astro`) is a table of checks and dashes, no words
-in the cells: nobody reads a comparison, they scan it. One sentence under
-its title, the dated note below the table. Every k9s cell is checked against k9s's own README, k9scli.io
-and its latest release, dated in the section's note (v0.51.0, June 2026);
-recheck it when k9s ships, and keep k9s's wins in the table (read-only
-mode, plugins, Windows). It replaces the "Why not just use k9s?" question;
-the nav calls it Compare, the eyebrow over its title.
+Speed (`Compare.astro`, `#compare`) pays off the hero's "about 20 ms": safina
+timed against k9s by `cmd/safina-versus` (`make versus`), first in act III,
+right after the storm passes. One table, a row per operation: a bar for each
+tool scaled to that row's slower side, the figures at the bars' ends and the
+difference at the right edge, so it scans without reading. The values are
+the report's unrounded medians, so the figures and the ratios agree. The
+side that's ahead beyond the noise takes the brightest ink; ties and k9s's
+win (idle API requests) stay in, and the run is named in the note
+(versions, cluster, machine). Re-run it on a release and change every row
+with the note; never round a tie into a win. The nav calls it Speed, the
+eyebrow over its title.
+
+The feature checks that once sat under it are now the FAQ's "Why not
+k9s?": both read the same kubeconfig, and what k9s has that safina
+doesn't (read-only mode, plugins and skins, Windows, package managers,
+every resource type by default). Every claim there is checked against
+k9s's own README, k9scli.io and its latest release (v0.51.0, June 2026);
+recheck it when k9s ships, and keep k9s's wins in.
 
 Mark a name safina gives its own behaviour with `<b>` and an Arabic term
 with `<i>` (in a tour caption, `_word_`). Both render upright in the
@@ -363,8 +392,9 @@ Quieter marks: the Logbook's export running "from the *bismillah* before
 your first look to the *alhamdulillah* when the pods are ready" (said on
 starting something and on its end, and the verse at the top of the page
 source begins with the same bismillah; the sentence reads as start to
-finish to anyone who doesn't know the words), "in sha Allah" on the release
-promise, the Hijri year in the footer, the 404 ("Overboard", and the belly of a whale), and the words Nuh
+finish to anyone who doesn't know the words), "in sha Allah" on a promise
+not yet kept (none on the page since v0.3.0 shipped the macOS binaries it
+was on), the Hijri year in the footer, the 404 ("Overboard", and the belly of a whale), and the words Nuh
 spoke boarding the ark at the top of the page source (`Base.astro`).
 
 ## Layout
@@ -376,17 +406,20 @@ first, their text on the second, and anything that must line up with a
 section's text (the "Write" keys, the install steps, the footer's story)
 starts on the second too. The title column may carry a section's quiet
 second voice under its title (the "Read" keys, the install facts, the
-footer's name and licence, Compare's one sentence), so a closing weighs
-the same on both sides. Only photographs and the tour window bleed past
-the column.
+footer's name and licence), so a closing weighs the same on both sides.
+Only photographs and the tour window bleed past the column.
+
+A title column holds only text about as long as its own. A list or table
+longer than that goes under its header and spans both lines, so the left
+of the screen never stands empty beside it: Speed's labels take the title
+column and its bars start on the text line, and Also on board and Fair
+questions run two columns, one on each line.
 
 Titles rank by size, so the page shows where the story ends and the
 reference begins: the hero (`--t-mark`), a story beat (`--t-h2`: Chat,
 Barbarossa mode, Logbook, Get safina), a reference section (`--t-h2-ref`,
-`.h2-ref`: Also on board, Compare, FAQ) and an item inside one (`--t-h3`:
-a question). A reference section's title column is sticky
-(`.split__title`) side by side, so its title travels with a long list
-instead of leaving an empty column behind it. Every key that plays
+`.h2-ref`: Speed, Also on board, FAQ) and an item inside one (`--t-h3`:
+a question). Every key that plays
 something sits in one tray (`.tray`): the tour's six and each feature's
 recording key.
 

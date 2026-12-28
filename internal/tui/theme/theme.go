@@ -6,30 +6,10 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/YunusAndreasson/safina/internal/tui/textw"
 )
-
-// Phi is the golden ratio. The layout uses it structurally: pane widths,
-// vertical hierarchy within panels, and the spacer ladder all derive from φ
-// (or its Fibonacci approximations) so the eye reads the composition as
-// "rested" without anyone announcing why.
-const Phi = 1.6180339887498949
-
-// PhiSplit returns (small, big) widths summing to total with a 1:φ ratio,
-// minus one cell of gutter. Used by view composition to size adjacent panes
-// without re-deriving the math each call. Floors small at minSmall so a tiny
-// terminal doesn't crush the tree pane to an unusable sliver.
-func PhiSplit(total, gutter, minSmall int) (small, big int) {
-	if total < minSmall+8+gutter {
-		return minSmall, total - gutter - minSmall
-	}
-	usable := total - gutter
-	small = int(float64(usable) / (1 + Phi))
-	if small < minSmall {
-		small = minSmall
-	}
-	big = usable - small
-	return small, big
-}
 
 // Fibonacci spacer ladder. Cells stack visually like a φ progression even
 // when terminal cells force integer widths. Use these instead of magic
@@ -204,12 +184,11 @@ func (t *Theme) StatusGlyph(s string, maxW int, bg lipgloss.Style) string {
 	}
 	labelW := maxW - 2 // "● " takes 2 cells
 	label := s
-	if lipgloss.Width(label) > labelW {
+	if textw.Width(label) > labelW {
 		if labelW < 2 {
 			return dot
 		}
-		rs := []rune(label)
-		label = string(rs[:labelW-1]) + "…"
+		label = ansi.Truncate(label, labelW, "…")
 	}
 	return dot + bg.Render(" ") + fg.Render(label)
 }
@@ -349,7 +328,7 @@ func (t *Theme) FocusGradient(base color.Color, n int) []color.Color {
 // Recurring section boundaries use muted text; Divider uses cyan for modal titles.
 func (t *Theme) SectionRule(title string, width int) string {
 	titleSeg := t.DimTxt.Render(strings.TrimSpace(title))
-	titleW := lipgloss.Width(titleSeg)
+	titleW := textw.Width(titleSeg)
 	if width <= titleW+4 {
 		return titleSeg
 	}
@@ -361,7 +340,7 @@ func (t *Theme) SectionRule(title string, width int) string {
 // Divider renders a cyan modal title between muted horizontal rules.
 func (t *Theme) Divider(title string, width int) string {
 	inner := t.CyanBold.Render(strings.TrimSpace(title))
-	innerW := lipgloss.Width(inner)
+	innerW := textw.Width(inner)
 	if width <= innerW+2 {
 		return inner
 	}

@@ -2,11 +2,13 @@ package components
 
 import (
 	"strings"
+	"sync"
 
 	"charm.land/bubbles/v2/viewport"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/YunusAndreasson/safina/internal/tui/textw"
 	"github.com/YunusAndreasson/safina/internal/tui/theme"
 )
 
@@ -75,7 +77,7 @@ type BlockState struct {
 // status caption (loading spinner, error, empty, no-match) sized to fill the
 // viewport's footprint. Replaces the per-section `viewportBlock` helpers
 // that all duplicated this exact branch ladder.
-func CenteredViewportBlock(t *theme.Theme, spinner string, vp viewport.Model, st BlockState) string {
+func CenteredViewportBlock(t *theme.Theme, spinner func() string, vp viewport.Model, st BlockState) string {
 	if st.Loaded {
 		return vp.View()
 	}
@@ -92,7 +94,7 @@ func CenteredViewportBlock(t *theme.Theme, spinner string, vp viewport.Model, st
 		if !strings.HasSuffix(caption, "…") {
 			caption += "…"
 		}
-		return box.Render(t.Idle.Render(spinner + " " + caption))
+		return box.Render(t.Idle.Render(spinner() + " " + caption))
 	case st.Err != nil:
 		return box.Render(lipgloss.NewStyle().Foreground(t.P.Red).Render(st.Err.Error()))
 	case st.Empty:
@@ -142,9 +144,45 @@ func RenderModalKeysRow(t *theme.Theme, pairs []KeyDesc) string {
 	}
 	pieces := make([]string, len(pairs))
 	for i, p := range pairs {
-		pieces[i] = keyStyle(t, p).Render(p.Key) + " " + t.HelpDesc.Render(p.Desc)
+		pieces[i] = hintPiece(t, p)
 	}
-	return strings.Join(pieces, t.HelpDesc.Render(" · "))
+	return strings.Join(pieces, hintPiece(t, KeyDesc{Desc: hintSeparator}))
+}
+
+// hintSeparator stands for the separator in the hint cache: no real hint
+// has an empty key.
+const hintSeparator = "\x00 · "
+
+type hintKey struct {
+	t *theme.Theme
+	p KeyDesc
+}
+
+// hintPieces holds rendered hints. The footer redraws them every frame,
+// and they come from a small fixed vocabulary of keys.
+var hintPieces = struct {
+	sync.Mutex
+	m map[hintKey]string
+}{m: map[hintKey]string{}}
+
+func hintPiece(t *theme.Theme, p KeyDesc) string {
+	k := hintKey{t, p}
+	hintPieces.Lock()
+	defer hintPieces.Unlock()
+	if s, ok := hintPieces.m[k]; ok {
+		return s
+	}
+	var s string
+	if p.Key == "" && p.Desc == hintSeparator {
+		s = t.HelpDesc.Render(" · ")
+	} else {
+		s = keyStyle(t, p).Render(p.Key) + " " + t.HelpDesc.Render(p.Desc)
+	}
+	if len(hintPieces.m) >= 1024 { // hints with live counts would otherwise pile up
+		clear(hintPieces.m)
+	}
+	hintPieces.m[k] = s
+	return s
 }
 
 // RenderBoundedHints keeps whole shortcuts in priority order. When supplied,
@@ -154,7 +192,7 @@ func RenderBoundedHints(t *theme.Theme, pairs []KeyDesc, width int, overflow Key
 		return ""
 	}
 	full := RenderModalKeysRow(t, pairs)
-	if lipgloss.Width(full) <= width {
+	if textw.Width(full) <= width {
 		return full
 	}
 	tail := []KeyDesc{}
@@ -164,7 +202,7 @@ func RenderBoundedHints(t *theme.Theme, pairs []KeyDesc, width int, overflow Key
 	for keep := len(pairs) - 1; keep >= 0; keep-- {
 		visible := append(append([]KeyDesc{}, pairs[:keep]...), tail...)
 		row := RenderModalKeysRow(t, visible)
-		if lipgloss.Width(row) <= width {
+		if textw.Width(row) <= width {
 			return row
 		}
 	}
@@ -198,9 +236,27 @@ func RenderHintRow(t *theme.Theme, pairs []KeyDesc) string {
 // a safe green go-ahead. The rest stays dim, a quiet affordance under the
 // red verb above it.
 func RenderConfirmHint(t *theme.Theme, verb string) string {
-	yes := t.Danger.Render("y") + t.HelpDesc.Render(" "+verb)
-	no := t.HelpKey.Render("n/esc") + t.HelpDesc.Render(" cancel")
-	return yes + t.HelpDesc.Render("  ·  ") + no
+	return RenderConfirmButtons(t, verb, false)
+}
+
+// RenderConfirmButtons draws a write's two buttons, Cancel and the action,
+// with the focused one filled, and the keys that drive them beneath:
+//
+//	 Cancel    Restart api-2
+//	tab switch · ↵ choose · esc cancel
+//
+// Cancel takes the focus first, so Enter alone never writes.
+func RenderConfirmButtons(t *theme.Theme, action string, onAction bool) string {
+	cancel := lipgloss.NewStyle().Foreground(t.P.FGFade).Padding(0, 1)
+	act := lipgloss.NewStyle().Foreground(t.P.Red).Padding(0, 1)
+	if onAction {
+		act = act.Background(t.P.Red).Foreground(t.P.BG).Bold(true)
+	} else {
+		cancel = cancel.Background(t.P.BG3).Foreground(t.P.FG).Bold(true)
+	}
+	buttons := cancel.Render("Cancel") + "  " + act.Render(action)
+	keys := RenderModalKeysRow(t, []KeyDesc{{Key: "tab", Desc: "switch"}, {Key: "↵", Desc: "choose"}, {Key: "esc", Desc: "cancel"}})
+	return buttons + "\n\n" + keys
 }
 
 // Indicator is a single right-aligned status indicator (match counts, scroll
@@ -239,9 +295,9 @@ func RenderModalStatusBar(t *theme.Theme, modalW int, filter Filter, indicators 
 	}
 	right := strings.Join(parts, "  ")
 	right = ansi.Truncate(right, max(0, inner-10), "…")
-	left = ansi.Truncate(left, max(1, inner-lipgloss.Width(right)-1), "…")
+	left = ansi.Truncate(left, max(1, inner-textw.Width(right)-1), "…")
 
-	pad := inner - lipgloss.Width(left) - lipgloss.Width(right)
+	pad := inner - textw.Width(left) - textw.Width(right)
 	if pad < 1 {
 		pad = 1
 	}
@@ -249,4 +305,31 @@ func RenderModalStatusBar(t *theme.Theme, modalW int, filter Filter, indicators 
 	// an empty style produces exactly the same characters as the literal
 	// space repeat, but reads as "padding cell" instead of "manual chars."
 	return left + lipgloss.NewStyle().Width(pad).Render("") + right
+}
+
+// RenderIndicators joins a tab's state indicators for the right end of the
+// page's tab rule, each in its own style (dim by default).
+func RenderIndicators(t *theme.Theme, indicators []Indicator) string {
+	parts := make([]string, 0, len(indicators))
+	for _, ind := range indicators {
+		st := t.DimTxt
+		if ind.Style != nil {
+			st = *ind.Style
+		}
+		parts = append(parts, st.Render(ind.Text))
+	}
+	return strings.Join(parts, t.DimTxt.Render(" · "))
+}
+
+// FilterRow is the filter line a reading tab shows above its content, only
+// while the filter is being typed or holds a query: an unused filter costs
+// no row (its key is in the footer).
+func FilterRow(t *theme.Theme, filter Filter) (string, bool) {
+	switch {
+	case filter.Active():
+		return filter.View(), true
+	case filter.Value() != "":
+		return t.FilterPrompt.Render("/") + t.FilterText.Render(filter.Value()), true
+	}
+	return "", false
 }

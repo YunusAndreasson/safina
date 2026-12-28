@@ -13,6 +13,7 @@ import (
 
 	"github.com/YunusAndreasson/safina/internal/k8s"
 	"github.com/YunusAndreasson/safina/internal/tui/components"
+	"github.com/YunusAndreasson/safina/internal/tui/textw"
 	"github.com/YunusAndreasson/safina/internal/tui/theme"
 	"github.com/YunusAndreasson/safina/internal/tui/tuictx"
 )
@@ -114,8 +115,9 @@ func (s *Describe) YankPayload() string {
 // SetYAML hands the loaded manifest (or error) to the modal.
 func (s *Describe) SetYAML(yaml string, err error) {
 	s.yaml = yaml
-	s.lines = strings.Split(strings.TrimRight(yaml, "\n"), "\n")
-	s.highlighted = strings.Split(components.HighlightYAML(strings.Join(s.lines, "\n"), s.theme), "\n")
+	content := strings.TrimRight(yaml, "\n")
+	s.lines = strings.Split(content, "\n")
+	s.highlighted = strings.Split(components.HighlightYAML(content, s.theme), "\n")
 	s.loading = false
 	s.err = err
 	s.recomputeFilter()
@@ -161,13 +163,12 @@ func (s *Describe) Body(c *tuictx.Ctx) string {
 			Foreground(c.Theme.P.Yellow).
 			Bold(true).
 			Render("⚠ decoded — values are plaintext")
-		body = lipgloss.JoinVertical(lipgloss.Left, banner, body)
+		body = textw.JoinVertical(lipgloss.Left, banner, body)
 	}
-	return lipgloss.JoinVertical(lipgloss.Left,
-		s.renderStatusRow(c),
-		body,
-		s.renderKeysRow(),
-	)
+	if row, ok := components.FilterRow(c.Theme, s.filter); ok {
+		body = textw.JoinVertical(lipgloss.Left, row, body)
+	}
+	return body
 }
 
 // PaneTitle returns the workspace tab title.
@@ -176,7 +177,10 @@ func (s *Describe) PaneTitle() string { return s.name }
 func (s *Describe) recomputeViewportSize() {
 	inner := components.PanelContentWidth(s.modalW)
 	s.vp.SetWidth(inner)
-	chrome := components.ModalChrome
+	chrome := 2
+	if s.filter.Active() || s.filter.Value() != "" {
+		chrome++
+	}
 	if s.revealed {
 		// One extra row for the "decoded" banner above the body.
 		chrome++
@@ -218,14 +222,11 @@ func (s *Describe) refreshContent() {
 	if s.theme == nil {
 		return
 	}
-	var b strings.Builder
+	lines := make([]string, len(s.filtered))
 	for n, idx := range s.filtered {
-		if n > 0 {
-			b.WriteByte('\n')
-		}
-		b.WriteString(s.highlighted[idx])
+		lines[n] = s.highlighted[idx]
 	}
-	s.vp.SetContent(b.String())
+	s.vp.SetContentLines(lines)
 }
 
 func (s *Describe) Update(msg tea.Msg, c *tuictx.Ctx) (tea.Cmd, bool) {
@@ -314,10 +315,11 @@ func (s *Describe) viewportBlock(c *tuictx.Ctx) string {
 	default:
 		st.Loaded = true
 	}
-	return components.CenteredViewportBlock(c.Theme, c.Spinner.View(), s.vp, st)
+	return components.CenteredViewportBlock(c.Theme, c.SpinnerView, s.vp, st)
 }
 
-func (s *Describe) renderStatusRow(c *tuictx.Ctx) string {
+// Indicators is the YAML's state for the right end of the tab rule.
+func (s *Describe) Indicators() []components.Indicator {
 	indicators := make([]components.Indicator, 0, 2)
 	if s.filter.Value() != "" {
 		indicators = append(indicators, components.Indicator{
@@ -329,22 +331,22 @@ func (s *Describe) renderStatusRow(c *tuictx.Ctx) string {
 		})
 	}
 	indicators = append(indicators, components.Indicator{
-		Text: fmt.Sprintf("%3.f%%", s.vp.ScrollPercent()*100),
+		Text: fmt.Sprintf("%.f%%", s.vp.ScrollPercent()*100),
 	})
-	return components.RenderModalStatusBar(c.Theme, s.modalW, s.filter, indicators)
+	return indicators
 }
 
-func (s *Describe) renderKeysRow() string {
+// Hints lists the YAML's keys for the footer.
+func (s *Describe) Hints() []components.KeyDesc {
 	wrapDesc := "wrap"
 	if s.wrap {
 		wrapDesc = "wrap on"
 	}
-	return components.RenderModalKeysRow(s.theme, []components.KeyDesc{
+	return []components.KeyDesc{
 		{Key: "/", Desc: "filter"},
 		{Key: "r", Desc: "refresh"},
 		{Key: "w", Desc: wrapDesc},
-		{Key: "j/k", Desc: "scroll"},
 		{Key: "g/G", Desc: "top/bot"},
 		{Key: "ctrl+l", Desc: "clear"},
-	})
+	}
 }

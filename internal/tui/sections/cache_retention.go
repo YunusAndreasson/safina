@@ -103,12 +103,12 @@ func (t *Tree) rememberCursor() {
 }
 
 func (t *Tree) pruneHealthRetention() {
-	limit := maxHealthEntries
-	if len(t.lastHealth) > limit {
-		limit = limit * 9 / 10
-	}
-	for _, key := range pruneCache(t.lastHealth, &t.healthRecency, limit, nil) {
-		delete(t.healthPulse, key)
+	// lastHealth and its recency index are written and reset together.
+	// Below the limit there are no orphaned timestamps to sweep.
+	if len(t.lastHealth) > maxHealthEntries {
+		for _, key := range pruneCache(t.lastHealth, &t.healthRecency, maxHealthEntries*9/10, nil) {
+			delete(t.healthPulse, key)
+		}
 	}
 	for key, at := range t.healthPulse {
 		if time.Since(at) >= pulseDuration {
