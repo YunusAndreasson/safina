@@ -2,6 +2,9 @@ package sections
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -41,5 +44,28 @@ func TestWelcomeSailUsesPortableASCII(t *testing.T) {
 		for _, r := range art {
 			require.True(t, r == '\n' || (r >= ' ' && r <= '~'), "logo must render without Unicode block or braille glyphs")
 		}
+	}
+}
+
+// The app and the site say the same line. Only the owner changes it, and then
+// in all of these at once (AGENTS.md); the card itself, site/public/og.jpg, is
+// rendered from og.html by site/scripts/og.sh.
+func TestTaglineIsTheSameInTheAppAndOnTheSite(t *testing.T) {
+	const line, promise = "the kubernetes tui for teams that ship fast", "for teams that ship fast"
+	breaks := regexp.MustCompile(`<br[^>]*>|&nbsp;`)
+	for _, place := range []struct {
+		file, text string
+		times      int
+	}{
+		{"internal/tui/sections/welcome.go", line, 1},
+		{"site/src/components/Opening.astro", line, 1},
+		{"site/src/pages/index.astro", promise, 2}, // The title and the description.
+		{"site/src/layouts/Base.astro", line, 1},
+		{"site/scripts/og.html", line, 1},
+	} {
+		source, err := os.ReadFile(filepath.Join("..", "..", "..", place.file))
+		require.NoError(t, err)
+		text := strings.Join(strings.Fields(breaks.ReplaceAllString(string(source), " ")), " ")
+		require.GreaterOrEqual(t, strings.Count(strings.ToLower(text), place.text), place.times, "%s lost the tagline", place.file)
 	}
 }
