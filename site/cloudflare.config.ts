@@ -1,4 +1,4 @@
-import { defineConfig } from "cf/config";
+import { bindings, defineConfig } from "cf/config";
 
 // A plain object, never a function: scripts/ship.mjs has to see the one config
 // that ships, and it refuses any setting it doesn't know.
@@ -13,11 +13,14 @@ export default defineConfig({
     // (`pnpm ship:dry`) won't start.
     compatibilityDate: "2026-10-23",
 
-    // Static files only: no `entrypoint`, so no Worker code runs and every
-    // request is the asset server's. ship.mjs names the folder, ./dist.
-    // public/_headers sets caching and content types.
+    // Files first: the asset server answers with dist/ (wrangler.config.ts) and
+    // the caching and content types in public/_headers. The Worker's code runs
+    // only for an address that isn't a file, which is a 404. No
+    // `notFoundHandling`: Cloudflare would then answer the 404s itself, and
+    // let a missing /_astro/ file be kept for a year.
+    entrypoint: "./src/worker.ts",
+    env: { ASSETS: bindings.assets() },
     assets: {
-      notFoundHandling: "404-page",
       // astro.config.mjs `trailingSlash: "never"`.
       htmlHandling: "drop-trailing-slash",
     },

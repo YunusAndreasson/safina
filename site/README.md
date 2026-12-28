@@ -33,24 +33,24 @@ slow. `build` pre-encodes everything and caches it in `node_modules/.astro`.
 ## Deploy
 
 The site is https://safina.run: static files on a Cloudflare Worker,
-`safina-site` (`cloudflare.config.ts`: no Worker code, Cloudflare's asset server
-answers every request), with the domain attached as its one custom domain,
+`safina-site` (`cloudflare.config.ts`: Cloudflare's asset server answers every
+request for a file, and `src/worker.ts` the rest, with the 404 page), with the domain attached as its one custom domain,
 the way openarabic.io is served. Every push to `main` that touches `site/` deploys it
 (`.github/workflows/deploy-site.yml`), and the Actions tab can run that
 workflow by hand. The job runs `pnpm verify`, then `pnpm ship`
 (`scripts/ship.mjs`):
 
-1. **Guard**: `cloudflare.config.ts` names `safina-site`, has no
-   `entrypoint`, attaches safina.run alone with workers.dev and preview URLs
+1. **Guard**: `cloudflare.config.ts` names `safina-site`, runs
+   only `src/worker.ts`, attaches safina.run alone with workers.dev and preview URLs
    off, sets nothing the script doesn't know, and `dist/` is built. Any other Worker name is refused, so a copied
    config can't overwrite another Worker on the account, and a missing
    domain is refused, so a deploy can't detach it.
-2. **Upload** with `cf deploy ./dist`, after a rehearsal that can't reach
+2. **Upload** with `cf-wrangler build` and `cf deploy --prebuilt`, after a rehearsal that can't reach
    Cloudflare, the commit in the version's message.
 3. **Smoke** on https://safina.run, retried for 3 minutes while the
    version spreads (15 on the Worker's first deploy, while the domain gets
    its DNS record and certificate): `/` and the 404 page are this build's
-   bytes, `_headers` isn't served, hashed `/_astro/*` files are cached as
+   bytes, a missing address is never cached, `_headers` isn't served, hashed `/_astro/*` files are cached as
    immutable and nothing else is, the recordings come as `text/plain` (so
    the edge compresses them, about 500 KB to 38 KB), and nothing says
    `noindex`.

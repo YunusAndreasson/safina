@@ -22,11 +22,15 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = path.join(ROOT, "dist");
 const CONFIG = "cloudflare.config.ts";
 const CF = path.join(ROOT, "node_modules/.bin/cf");
+const CF_WRANGLER = path.join(ROOT, "node_modules/.bin/cf-wrangler");
 const WRANGLER = path.join(ROOT, "node_modules/.bin/wrangler");
 // Constants, never arguments: the one Worker this site may replace, and the
 // one domain it serves.
 const WORKER = "safina-site";
 const DOMAIN = "safina.run";
+// The code that answers a missing address, and the one binding it needs.
+const ENTRYPOINT = "./src/worker.ts";
+const ENV = { ASSETS: { type: "assets" } };
 const LIVE = `https://${DOMAIN}`;
 // How cf lists the custom domain among a deploy's targets.
 const LIVE_TARGET = /^(https:\/\/)?safina\.run(\/?\*?| \(custom domain\))$/;
@@ -47,31 +51,38 @@ const cf = (argv, opts = {}) => spawnSync(CF, argv, { cwd: ROOT, encoding: "utf8
 
 const plain = (value) => value !== null && typeof value === "object" && !Array.isArray(value) && typeof value.then !== "function";
 
+async function load(file) {
+  try {
+    return (await import(pathToFileURL(path.join(ROOT, file)).href)).default;
+  } catch (error) {
+    return fail(`${file} doesn't load: ${String(error?.message ?? error).split("\n")[0]}`);
+  }
+}
+
 /** cloudflare.config.ts as cf loads it, checked before anything uses it. */
 async function guard() {
-  let config;
-  try {
-    config = (await import(pathToFileURL(path.join(ROOT, CONFIG)).href)).default;
-  } catch (error) {
-    fail(`${CONFIG} doesn't load: ${String(error?.message ?? error).split("\n")[0]}`);
-  }
+  const config = await load(CONFIG);
   // A function could answer cf with another name or domain than it answers here.
   if (!plain(config) || !plain(config.worker)) fail(`${CONFIG} must export one plain object with a plain \`worker\`, never a function or a promise.`);
   const { worker } = config;
   if (worker.name !== WORKER) fail(`${CONFIG} names "${worker.name}". Only ${WORKER} may ship from here.`);
-  if (worker.entrypoint) fail(`${CONFIG} sets \`entrypoint\`. The site is static files only; a Worker script needs a decision first.`);
+  if (worker.entrypoint !== ENTRYPOINT || JSON.stringify(worker.env) !== JSON.stringify(ENV)) fail(`${CONFIG} must run ${ENTRYPOINT} with the files as its one binding, ASSETS. Any other code or binding needs a decision first.`);
+  // Either would answer in the Worker's place, or run it for every file.
+  if (!plain(worker.assets) || Object.keys(worker.assets).join() !== "htmlHandling") fail(`${CONFIG}'s \`assets\` may only set \`htmlHandling\`: with \`notFoundHandling\`, browsers keep a missing file as missing for a year.`);
   // A deploy without the domain would detach it; any other would claim one.
   if (JSON.stringify(worker.domains) !== JSON.stringify([DOMAIN])) fail(`${CONFIG} must attach exactly ${DOMAIN}, and nothing else.`);
   // The live domain is the only copy, so nothing else can be indexed or drift.
   if (worker.workersDev !== false || worker.previewUrls !== false) fail(`${CONFIG} must keep workers.dev and preview URLs off.`);
   // Routes, bindings and other Workers all come in as further keys.
-  const known = ["name", "compatibilityDate", "assets", "domains", "workersDev", "previewUrls"];
+  const known = ["name", "compatibilityDate", "entrypoint", "env", "assets", "domains", "workersDev", "previewUrls"];
   const extra = [...Object.keys(config).filter((key) => key !== "worker"), ...Object.keys(worker).filter((key) => !known.includes(key))];
-  if (extra.length > 0) fail(`${CONFIG} also sets ${extra.join(", ")}. Static files need none of that; decide first, then allow it here.`);
+  if (extra.length > 0) fail(`${CONFIG} also sets ${extra.join(", ")}. The site needs none of that; decide first, then allow it here.`);
+  const build = await load("wrangler.config.ts");
+  if (JSON.stringify(build) !== JSON.stringify({ assetsDirectory: "./dist", types: { generate: false } })) fail("wrangler.config.ts may only set `assetsDirectory` to ./dist and turn off `types`.");
   for (const name of ["index.html", "404.html", "_headers", "install.sh"]) {
     if (!fs.existsSync(path.join(DIST, name))) fail(`dist/${name} is missing. Run \`pnpm verify\` first, which builds dist/.`);
   }
-  log("guard", `${CONFIG} names ${WORKER}, static files only, on ${DOMAIN} alone; dist/ is built`);
+  log("guard", `${CONFIG} names ${WORKER}, on ${DOMAIN} alone; dist/ is built`);
 }
 
 /** One file of each kind the checks below need, from this build. */
@@ -104,9 +115,13 @@ async function check(origin, { remote }) {
   expect(sha(home.body) === sha(read("index.html")), "/ is not this build's index.html");
   expect(!robots(home.res), "/ carries X-Robots-Tag: noindex, which keeps the live site out of search");
 
-  const missing = await get("/no-such-page");
-  expect(missing.res.status === 404, `/no-such-page answers ${missing.res.status}, not 404`);
-  expect(sha(missing.body) === sha(read("404.html")), "/no-such-page is not this build's 404.html");
+  // Never kept: the file can be there a second later, when a new version has spread.
+  for (const route of ["/no-such-page", "/_astro/no-such-file.js"]) {
+    const missing = await get(route);
+    expect(missing.res.status === 404, `${route} answers ${missing.res.status}, not 404`);
+    expect(sha(missing.body) === sha(read("404.html")), `${route} is not this build's 404.html`);
+    expect(missing.res.headers.get("cache-control") === "no-store", `${route} may be kept as missing`);
+  }
 
   const headers = await get("/_headers");
   expect(headers.res.status === 404, `/_headers is served (${headers.res.status})`);
@@ -158,7 +173,18 @@ const freePort = () =>
   });
 
 /**
- * `cf deploy ./dist`, and cf's own record of what it did, or null if it failed.
+ * Bundles the Worker and puts it with dist/ in .cloudflare/output, where cf deploys
+ * it from. `cf deploy` alone would run `astro build`, which makes no Worker without
+ * Astro's Cloudflare adapter; cf-wrangler is what cf runs for a project without a
+ * framework.
+ */
+function bundle() {
+  const { status } = spawnSync(CF_WRANGLER, ["build"], { cwd: ROOT, stdio: "inherit" });
+  if (status !== 0) fail("cf-wrangler build failed.");
+}
+
+/**
+ * `cf deploy`, and cf's own record of what it did, or null if it failed.
  * cf shares wrangler's deploy code and writes that record to the file this
  * variable names, but its docs don't list the variable: rehearse() proves that
  * it still works before every upload.
@@ -167,7 +193,7 @@ function deploy(argv, env = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "safina-ship-"));
   const output = path.join(dir, "out.ndjson");
   try {
-    const result = cf(["deploy", "./dist", ...argv], { env: { ...process.env, ...env, WRANGLER_OUTPUT_FILE_PATH: output } });
+    const result = cf(["deploy", "--prebuilt", ...argv], { env: { ...process.env, ...env, WRANGLER_OUTPUT_FILE_PATH: output } });
     if (result.status !== 0) return null;
     const lines = fs.existsSync(output) ? fs.readFileSync(output, "utf8").trim().split("\n").filter(Boolean) : [];
     return lines.map((line) => JSON.parse(line)).findLast((line) => line.type === "deploy") ?? {};
@@ -176,8 +202,9 @@ function deploy(argv, env = {}) {
   }
 }
 
-/** The deploy as a dry run, with a made-up token and an API address nobody answers on, so it can't upload even if the flag were ignored. */
+/** Bundles, then the deploy as a dry run, with a made-up token and an API address nobody answers on, so it can't upload even if the flag were ignored. */
 function rehearse() {
+  bundle();
   const plan = deploy(["--dry-run"], { CLOUDFLARE_API_BASE_URL: "http://127.0.0.1:9", CLOUDFLARE_API_TOKEN: "rehearsal", CLOUDFLARE_ACCOUNT_ID: "rehearsal" });
   if (!plan) fail("cf deploy --dry-run failed.");
   if (plan.worker_name !== WORKER) fail(`cf would deploy "${plan.worker_name}", not ${WORKER}. Look for a variable that overrides the name.`);
@@ -190,7 +217,7 @@ async function dry() {
   const port = await freePort();
   // The asset server matches _headers' host rules against this, so the local
   // run is checked as the live domain is served.
-  const dev = spawn(WRANGLER, ["dev", "--experimental-new-config", "--assets", "./dist", "--ip", "127.0.0.1", "--port", String(port), "--local-upstream", DOMAIN, "--show-interactive-dev-session=false", "--log-level", "warn"], { cwd: ROOT, stdio: ["ignore", "inherit", "inherit"] });
+  const dev = spawn(WRANGLER, ["dev", "--experimental-new-config", "--ip", "127.0.0.1", "--port", String(port), "--local-upstream", DOMAIN, "--show-interactive-dev-session=false", "--log-level", "warn"], { cwd: ROOT, stdio: ["ignore", "inherit", "inherit"] });
   const origin = `http://127.0.0.1:${port}`;
   try {
     const deadline = Date.now() + 60_000;

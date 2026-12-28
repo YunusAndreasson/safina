@@ -2,8 +2,7 @@
 # Actions tab: the same gate as lint.yml's site job (`pnpm verify`, which
 # builds dist/), then `pnpm ship`, which guards the Worker name, uploads,
 # checks the edge serves exactly this build and rolls back if it doesn't.
-# The Worker is static files only (site/cloudflare.config.ts); site/README.md
-# §Deploy has the setup.
+# site/README.md §Deploy has the setup.
 name: deploy-site
 on:
   push:
