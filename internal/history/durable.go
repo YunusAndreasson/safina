@@ -39,5 +39,5 @@ func (s *Store) AppendDurable(r Record) error {
 	if len(data) > LineBytes {
 		return errors.New("history event exceeds limit")
 	}
-	return s.writeRecord(r, data)
+	return s.writeRecords(encodedRecord{r, data})
 }

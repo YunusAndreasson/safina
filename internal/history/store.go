@@ -107,7 +107,20 @@ type Store struct {
 	closed     bool
 	closing    bool
 	captures   map[*Capture]struct{}
+	// waiting holds the records that found the database locked, oldest first.
+	// The next record or Close writes them.
+	waiting []encodedRecord
 }
+
+// encodedRecord is a finished record with the bytes that are stored for it.
+type encodedRecord struct {
+	Record
+	data []byte
+}
+
+// maxWaiting bounds the records kept in memory while another process holds
+// the database. Past it, new records are lost and Health says so.
+const maxWaiting = 256
 
 func ID() string {
 	var b [16]byte
@@ -233,6 +246,8 @@ func (s *Store) Redact(text string) string {
 
 // Append syncs lifecycle records before returning. Call from command workers for
 // network operations; recording failure is fail-open and remains visible in Health.
+// A record that finds the database locked is kept and written with the next
+// one: Append returns the ID only of a record that is on disk.
 func (s *Store) Append(r Record) string {
 	if s == nil {
 		return ""
@@ -267,11 +282,22 @@ func (s *Store) Append(r Record) string {
 		s.fail(err)
 		return ""
 	}
-	if err = s.writeRecord(r, data); err != nil {
-		s.fail(err)
+	entry := encodedRecord{r, data}
+	if err = s.writeRecords(append(s.waiting, entry)...); err != nil {
+		switch {
+		case !isLocked(err) || len(s.waiting) >= maxWaiting:
+			s.fail(err)
+		case s.incomplete:
+			s.waiting = append(s.waiting, entry) // Health already reports a loss.
+		default:
+			s.waiting = append(s.waiting, entry)
+			s.health = fmt.Sprintf("Logbook busy; actions not saved yet: %d", len(s.waiting))
+		}
 		return ""
 	}
+	s.waiting = nil
 
+	s.health = ""
 	if s.incomplete {
 		s.health = "Logbook incomplete; latest action saved, but earlier recording failures remain"
 	}
@@ -303,6 +329,9 @@ func (s *Store) Close() error {
 		return nil
 	}
 	s.closed = true
+	if len(s.waiting) > 0 {
+		s.fail(fmt.Errorf("the database stayed locked; actions not saved: %d", len(s.waiting)))
+	}
 	if s.db != nil {
 		if err := s.db.Close(); err != nil {
 			s.fail(err)

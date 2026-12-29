@@ -174,7 +174,7 @@ func (i *Inspector) SetSelection(ctx context.Context, mgr *k8s.Manager, contextN
 	sameRef := i.ref == ref
 	i.ref = ref
 
-	key := inspectorDetailKey(ref.Kind, ref.Namespace, ref.Name)
+	key := inspectorDetailKey(ref.Kind, ref.SubKind, ref.Namespace, ref.Name)
 	cached := i.detail[key]
 	if cached != nil {
 		i.detailRecency.touch(key)
@@ -201,7 +201,7 @@ func (i *Inspector) Apply(msg InspectorDetailMsg, tr *Tree) {
 	if errors.Is(msg.Err, context.Canceled) || errors.Is(msg.Err, context.DeadlineExceeded) {
 		return
 	}
-	key := inspectorDetailKey(msg.Kind, msg.Namespace, msg.Name)
+	key := inspectorDetailKey(msg.Kind, msg.SubKind, msg.Namespace, msg.Name)
 	det := &inspectorDetail{
 		pod:     msg.Pod,
 		app:     msg.App,
@@ -214,9 +214,11 @@ func (i *Inspector) Apply(msg InspectorDetailMsg, tr *Tree) {
 	}
 	i.detail[key] = det
 	i.detailRecency.touch(key)
-	pruneCache(i.detail, &i.detailRecency, maxDetailCacheEntries, func(key string) bool { return key == inspectorDetailKey(i.ref.Kind, i.ref.Namespace, i.ref.Name) })
+	pruneCache(i.detail, &i.detailRecency, maxDetailCacheEntries, func(key string) bool {
+		return key == inspectorDetailKey(i.ref.Kind, i.ref.SubKind, i.ref.Namespace, i.ref.Name)
+	})
 	cur := i.ref
-	if cur.Kind == msg.Kind && cur.Namespace == msg.Namespace && cur.Name == msg.Name {
+	if cur.Kind == msg.Kind && cur.SubKind == msg.SubKind && cur.Namespace == msg.Namespace && cur.Name == msg.Name {
 		i.snap = i.buildSnapshot(tr, cur, det)
 	}
 }
@@ -748,8 +750,8 @@ func inspectAppSnap(a k8s.AppInfo, det *inspectorDetail) *inspectorSnapshot {
 		if hp.PinnedAtMax {
 			s.subtitle += " · at max"
 		}
-	} else if a.NextSchedule != "" {
-		s.subtitle = "next run in " + a.NextSchedule
+	} else if a.LastSchedule != "" {
+		s.subtitle = "last run " + a.LastSchedule + " ago"
 	}
 
 	if det != nil && det.app != nil {

@@ -17,7 +17,8 @@ import (
 
 	"github.com/YunusAndreasson/safina/internal/localstate"
 	"golang.org/x/sys/unix"
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 const (
@@ -129,20 +130,32 @@ func insertRecord(tx *sql.Tx, r Record, data []byte) error {
 	return err
 }
 
-func (s *Store) writeRecord(r Record, data []byte) error {
+// isLocked reports that another process held the database for longer than the
+// busy timeout. Nothing was written and the same write can succeed later.
+func isLocked(err error) bool {
+	var e *sqlite.Error
+	return errors.As(err, &e) && e.Code()&0xff == sqlite3.SQLITE_BUSY // The low byte is the primary code.
+}
+
+// writeRecords stores all of the records or none of them.
+func (s *Store) writeRecords(records ...encodedRecord) error {
 	if s.db == nil {
 		return errors.New("history database unavailable")
 	}
-	if int64(len(data)+1) > s.opts.ActionBytes {
-		return errors.New("actions capacity reached; recording incomplete")
+	for _, r := range records {
+		if int64(len(r.data)+1) > s.opts.ActionBytes {
+			return errors.New("actions capacity reached; recording incomplete")
+		}
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err = insertRecord(tx, r, data); err != nil {
-		return err
+	for _, r := range records {
+		if err = insertRecord(tx, r.Record, r.data); err != nil {
+			return err
+		}
 	}
 	if err = s.trimRecords(tx); err != nil {
 		return err

@@ -87,6 +87,42 @@ func TestFormAndChoiceShortcutsUseSharedInk(t *testing.T) {
 	require.Contains(t, ansi.Strip(m.renderHelpModal()), "Navigate & tools")
 }
 
+// A failing pod's status is what the describe modal was opened for: when the
+// top edge has no room for all of it, it is cut short and not left out.
+func TestModalTopEdgeShortensALongStatus(t *testing.T) {
+	const status = "CreateContainerConfigError"
+	for _, tc := range []struct {
+		name   string
+		width  int
+		pod    string
+		status string
+	}{
+		{"it fits", 160, "checkout-1", "Pod · CreateContainerConfigError · 12 restarts"},
+		{"a narrow terminal", 80, "checkout-1", "Pod · CreateContainerConfigError · "},
+		{"a long name", 80, "checkout-service-worker-7d9f8c6b5-x2x4z", "Pod · CreateConta"},
+		{"the narrowest terminal", 50, "checkout-service-worker-7d9f8c6b5-x2x4z", "Pod · CreateConta"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := pageModel(t)
+			m.Update(tea.WindowSizeMsg{Width: tc.width, Height: 30})
+			m.tree.SetChildren(m.tree.Path(), &sections.Children{Kind: k8s.KindPod, Pods: []k8s.PodInfo{
+				{Name: tc.pod, Namespace: "shop", Status: status, Restarts: 12},
+			}})
+			m.handleKey(keyMsg("d"))
+			require.Equal(t, stateSheetView, m.state)
+			var top string
+			for row := range strings.SplitSeq(ansi.Strip(m.View().Content), "\n") {
+				if strings.Contains(row, "╭─ Describe") {
+					top = row
+				}
+			}
+			require.Contains(t, top, tc.status)
+			require.Contains(t, top, "─╮", "the box stays closed")
+			require.Equal(t, tc.width, textw.Width(top))
+		})
+	}
+}
+
 // The modal is a closed box: every row of it is the page's width, and its
 // corners sit at the same column top and bottom.
 func TestModalBoxIsSquare(t *testing.T) {

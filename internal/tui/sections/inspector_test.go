@@ -165,8 +165,43 @@ func TestInspector_PodApplyStaleDetailIsCachedNotApplied(t *testing.T) {
 	_, hasIP := values["pod IP"]
 	assert.False(t, hasIP, "stale detail must not bleed into the current snapshot")
 	// But the result IS cached so a return visit is free.
-	assert.NotNil(t, ins.detail[inspectorDetailKey(k8s.KindPod, "ns", "p1")],
+	assert.NotNil(t, ins.detail[inspectorDetailKey(k8s.KindPod, "", "ns", "p1")],
 		"stale detail should be cached for future hits")
+}
+
+// A Deployment and a StatefulSet may share a namespace and a name. Neither may
+// show the other's details, whether they arrive late or come from the cache.
+func TestInspector_DetailIsNotSharedBetweenWorkloadsOfOneName(t *testing.T) {
+	tr := newTestTree(t)
+	tr.path = []NodeRef{{Kind: k8s.KindApp, Display: "Apps"}}
+	tr.children = &Children{
+		Kind: k8s.KindApp,
+		Apps: []k8s.AppInfo{
+			{Kind: k8s.AppKindDeployment, Name: "api", Namespace: "shop"},
+			{Kind: k8s.AppKindStatefulSet, Name: "api", Namespace: "shop"},
+		},
+	}
+	tr.cursor = 0
+
+	ins := NewInspector()
+	ins.SetSelection(context.Background(), nil, "", &tr)
+	tr.cursor = 1
+	ins.SetSelection(context.Background(), nil, "", &tr)
+	require.Equal(t, k8s.AppKindStatefulSet, ins.ref.SubKind)
+	before := collectRowValues(ins.snap)
+
+	ins.Apply(InspectorDetailMsg{
+		Kind: k8s.KindApp, SubKind: k8s.AppKindDeployment, Namespace: "shop", Name: "api",
+		App: &k8s.AppDetail{Kind: k8s.AppKindDeployment, Strategy: "Recreate", DesiredReplicas: 3},
+	}, &tr)
+	assert.Equal(t, before, collectRowValues(ins.snap), "the Deployment's late detail must not show on the StatefulSet")
+
+	ins.SetSelection(context.Background(), nil, "", &tr)
+	assert.Equal(t, before, collectRowValues(ins.snap), "nor come back from the cache")
+
+	tr.cursor = 0
+	ins.SetSelection(context.Background(), nil, "", &tr)
+	assert.Contains(t, collectRowValues(ins.snap), "strategy", "the Deployment keeps its own cached detail")
 }
 
 func TestInspector_NodeCordonedHeadline(t *testing.T) {

@@ -60,7 +60,9 @@ Action records retain 90 days by default, evidence 14 days, subject to separate
 free pages, and its WAL add disk overhead. Freed pages are reused. The oldest action
 records or closed evidence files are removed when their pool reaches its limit.
 Active captures reserve up to 10 MiB each. The UI warns persistently if
-recording fails; cluster operations remain available. Expired/missing evidence,
+recording fails; cluster operations remain available. An action that finds the
+logbook locked by another Safina is kept in memory and saved with the next one, or
+on exit; the UI says how many are waiting. Expired/missing evidence,
 capacity pruning, truncation, and incomplete JSONL tails are surfaced in queries
 or exports. Exported bundles are outside automatic retention; remove them yourself
 when no longer needed. Existing `errors.log` and optional debug logging retain

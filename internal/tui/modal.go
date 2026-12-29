@@ -161,11 +161,15 @@ func (m *Model) overlayModal(page string, w, h int) string {
 	// The top edge: ╭─ title ───── right ─╮, the title and the view's own
 	// state set into the rule. Esc is named in the top bar and the footer.
 	right := m.modalRight()
-	if textw.Width(right) > 0 && textw.Width(title)+textw.Width(right)+10 > boxW {
-		right = ""
-	}
-	if textw.Width(title) > boxW-6 {
+	if right == "" {
 		title = ansi.Truncate(title, boxW-6, "…")
+	} else {
+		// The corners, the gaps and a stretch of rule take 10 cells. The
+		// state is cut to what the title leaves, and a long title gives way
+		// until the state can be read: the lit row below has the full name.
+		const chrome, readable = 10, 18
+		title = ansi.Truncate(title, boxW-chrome-min(readable, textw.Width(right)), "…")
+		right = ansi.Truncate(right, boxW-chrome-textw.Width(title), "…")
 	}
 	var top string
 	if right == "" {

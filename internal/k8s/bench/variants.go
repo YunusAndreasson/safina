@@ -25,7 +25,8 @@ import (
 	"k8s.io/client-go/tools/cache"
 )
 
-// VariantID names one experimental cell. V0 is the baseline control.
+// VariantID names one experimental cell. V0 is the baseline control. The
+// recorded results refer to these IDs, so a removed number is not used again.
 type VariantID string
 
 const (
@@ -34,9 +35,7 @@ const (
 	V2RV0List       VariantID = "V2-rv0-list"
 	V3Paginated     VariantID = "V3-paginated"
 	V4FieldSelector VariantID = "V4-field-selector"
-	V5LabelSelector VariantID = "V5-label-selector"
 	V6InformerCache VariantID = "V6-informer-cache"
-	V7PartialMeta   VariantID = "V7-partial-metadata"
 	V8Fanout4       VariantID = "V8-fanout-4"
 	V9Fanout8       VariantID = "V9-fanout-8"
 	V10Fanout16     VariantID = "V10-fanout-16"
@@ -49,8 +48,8 @@ const (
 func AllVariants() []VariantID {
 	return []VariantID{
 		V0Baseline, V1Protobuf, V2RV0List, V3Paginated,
-		V4FieldSelector, V5LabelSelector, V6InformerCache, V7PartialMeta,
-		V8Fanout4, V9Fanout8, V10Fanout16, V11ComboBest, V12ConnPool,
+		V4FieldSelector, V6InformerCache, V8Fanout4,
+		V9Fanout8, V10Fanout16, V11ComboBest, V12ConnPool,
 	}
 }
 
@@ -59,8 +58,8 @@ func AllVariants() []VariantID {
 // ListOptions to use and how wide to fan out, then calls the API.
 type Options struct {
 	// ListOptions is the base options scenarios start from. Variants override
-	// ResourceVersion (V2) and Limit (V3); scenarios may layer in field /
-	// label selectors on top (V4 / V5 — controlled by the bool flags below).
+	// ResourceVersion (V2) and Limit (V3); scenarios may layer in a field
+	// selector on top (V4 — controlled by the bool flag below).
 	ListOptions metav1.ListOptions
 
 	// FanoutLimit caps concurrent per-namespace goroutines. <=0 means unbounded
@@ -70,10 +69,6 @@ type Options struct {
 	// UseFieldSelector tells scenarios to apply their canonical field selector
 	// (e.g. status.phase=Running for hot pods). V4 only.
 	UseFieldSelector bool
-
-	// UseLabelSelector tells scenarios to apply their canonical label selector
-	// where applicable. V5 only.
-	UseLabelSelector bool
 
 	// PaginatedContinue controls whether scenarios should loop on Continue
 	// tokens when Limit is set. V3 sets both Limit and this flag.
@@ -86,10 +81,6 @@ type Options struct {
 	// PodLister is the cached lister derived from Informer. nil when Informer
 	// is nil. Held here so scenarios don't re-derive it per iteration.
 	PodLister corev1listers.PodLister
-
-	// PreferPartialMetadata signals scenarios to use the metadata client for
-	// list-only-the-names paths. V7 only.
-	PreferPartialMetadata bool
 }
 
 // Variant is the closure form: given a base *rest.Config, build the
@@ -114,9 +105,7 @@ func Registry() map[VariantID]Variant {
 		V2RV0List:       {V2RV0List, buildRV0},
 		V3Paginated:     {V3Paginated, buildPaginated},
 		V4FieldSelector: {V4FieldSelector, buildFieldSelector},
-		V5LabelSelector: {V5LabelSelector, buildLabelSelector},
 		V6InformerCache: {V6InformerCache, buildInformer},
-		V7PartialMeta:   {V7PartialMeta, buildPartialMeta},
 		V8Fanout4:       {V8Fanout4, buildFanout(4)},
 		V9Fanout8:       {V9Fanout8, buildFanout(8)},
 		V10Fanout16:     {V10Fanout16, buildFanout(16)},
@@ -187,14 +176,6 @@ func buildFieldSelector(_ context.Context, base *rest.Config) (kubernetes.Interf
 	return cs, &Options{UseFieldSelector: true}, func() {}, nil
 }
 
-func buildLabelSelector(_ context.Context, base *rest.Config) (kubernetes.Interface, *Options, func(), error) {
-	cs, err := kubernetes.NewForConfig(base)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	return cs, &Options{UseLabelSelector: true}, func() {}, nil
-}
-
 func buildInformer(ctx context.Context, base *rest.Config) (kubernetes.Interface, *Options, func(), error) {
 	cs, err := kubernetes.NewForConfig(base)
 	if err != nil {
@@ -216,17 +197,6 @@ func buildInformer(ctx context.Context, base *rest.Config) (kubernetes.Interface
 	}
 	opts := &Options{Informer: factory, PodLister: lister}
 	return cs, opts, func() { close(stop) }, nil
-}
-
-func buildPartialMeta(_ context.Context, base *rest.Config) (kubernetes.Interface, *Options, func(), error) {
-	cs, err := kubernetes.NewForConfig(base)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	// The metadata client is wired by scenarios that can use it; we just
-	// signal intent here. Scenarios fall back to the typed client when they
-	// need spec/status fields.
-	return cs, &Options{PreferPartialMetadata: true}, func() {}, nil
 }
 
 func buildFanout(n int) func(context.Context, *rest.Config) (kubernetes.Interface, *Options, func(), error) {

@@ -57,6 +57,9 @@ func (d *Drain) Apply(e k8s.DrainEvent) bool {
 	return e.Done
 }
 
+// Node is the node being drained.
+func (d *Drain) Node() string { return d.node }
+
 // PaneTitle returns the workspace tab title.
 func (d *Drain) PaneTitle() string { return "drain · " + d.node }
 
@@ -212,16 +215,18 @@ func CountPodsOnNode(ctx context.Context, mgr *k8s.Manager, contextName, nodeNam
 	return func() tea.Msg {
 		client, ok := mgr.GetClient(contextName)
 		if !ok {
-			return PodsOnNodeMsg{Node: nodeName, Err: errContextNotFound}
+			return PodsOnNodeMsg{Context: contextName, Node: nodeName, Err: errContextNotFound}
 		}
 		n, err := k8s.PodsOnNode(ctx, client.Clientset, nodeName, k8s.DefaultDrainOptions())
-		return PodsOnNodeMsg{Node: nodeName, Count: n, Err: err}
+		return PodsOnNodeMsg{Context: contextName, Node: nodeName, Count: n, Err: err}
 	}
 }
 
 // PodsOnNodeMsg ships the pod count back to the drain confirm modal.
+// Context and Node say whose count it is: by the time it lands the modal
+// can be asking about another node.
 type PodsOnNodeMsg struct {
-	Node  string
-	Count int
-	Err   error
+	Context, Node string
+	Count         int
+	Err           error
 }

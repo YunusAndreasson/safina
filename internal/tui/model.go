@@ -75,6 +75,12 @@ const (
 	stateSheetView
 )
 
+// drainConfirmPods before the count lands, and when counting failed.
+const (
+	drainPodsLoading = -1
+	drainPodsUnknown = -2
+)
+
 // editSession holds the in-flight YAML-edit lifecycle: the original bytes,
 // the user's edited bytes, and the resource identity so the apply step can
 // be issued without re-resolving from the (possibly re-scrolled) tree.
@@ -220,7 +226,7 @@ type Model struct {
 	}
 
 	// drainConfirmPods is the pod count shown in the drain confirm modal
-	// ("will evict N pods"). -1 means "still loading"; 0+ means landed.
+	// ("evicts N pods"), or drainPodsLoading or drainPodsUnknown.
 	drainConfirmPods int
 
 	// modalCardX/Y and modalInputRow are stamped by composeCard / the

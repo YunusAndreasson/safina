@@ -408,7 +408,7 @@ func TestJobToApp(t *testing.T) {
 		}
 		a := cronJobToApp(c)
 		assert.Equal(t, HealthHealthy, a.Health)
-		assert.Contains(t, a.NextSchedule, "last")
+		assert.Equal(t, "1h", a.LastSchedule)
 	})
 }
 

@@ -150,8 +150,8 @@ func writeApp(b *strings.Builder, a k8s.AppInfo) {
 		}
 		b.WriteByte('\n')
 	}
-	if a.NextSchedule != "" {
-		fmt.Fprintf(b, "  next: %s\n", a.NextSchedule)
+	if a.LastSchedule != "" {
+		fmt.Fprintf(b, "  last run: %s ago\n", a.LastSchedule)
 	}
 }
 

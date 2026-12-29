@@ -22,8 +22,8 @@ type InspectorDetailMsg struct {
 	Context               string
 	Kind, Namespace, Name string
 	// SubKind matches AppInfo.Kind for App rows (Deployment, StatefulSet,
-	// CronJob, …); empty for any other kind. Lets the inspector pick the
-	// right per-kind builder when applying the result.
+	// CronJob, …); empty for any other kind. It is part of the target: two
+	// workloads of different kinds can share a namespace and a name.
 	SubKind string
 
 	// Exactly one of the typed fields below is populated, matching the
@@ -109,8 +109,8 @@ func LoadInspectorDetail(ctx context.Context, mgr *k8s.Manager, contextName, kin
 }
 
 // inspectorDetailKey returns the cache key for a detail result. We key
-// on the tuple the load target carries so two rows sharing a name in
-// different namespaces don't collide.
-func inspectorDetailKey(kind, namespace, name string) string {
-	return kind + "/" + namespace + "/" + name
+// on the tuple the load target carries so two rows sharing a name don't
+// collide: in different namespaces, or a Deployment and a StatefulSet in one.
+func inspectorDetailKey(kind, subKind, namespace, name string) string {
+	return kind + "/" + subKind + "/" + namespace + "/" + name
 }

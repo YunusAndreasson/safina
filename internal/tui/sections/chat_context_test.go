@@ -184,6 +184,25 @@ func TestBuildContextSnapshot_AppHealthSerialized(t *testing.T) {
 	assert.Contains(t, snap.Block, "age: 4d")
 }
 
+// The cluster says when a CronJob last ran; Safina does not work out the next
+// run, so neither the overview nor the chat may claim one.
+func TestCronJobShowsItsLastRunAndNoNextRun(t *testing.T) {
+	tr := newChatTree(t)
+	tr.children = &Children{
+		Kind: k8s.KindApp,
+		Apps: []k8s.AppInfo{{Kind: k8s.AppKindCronJob, Name: "backup", Namespace: "ops", LastSchedule: "3h"}},
+	}
+	tr.path = []NodeRef{{Kind: k8s.KindApp, Display: "Apps"}}
+
+	block := BuildContextSnapshot(tr, "prod").Block
+	assert.Contains(t, block, "  last run: 3h ago")
+	assert.NotContains(t, block, "next")
+
+	ins := NewInspector()
+	ins.SetSelection(t.Context(), nil, "", tr)
+	assert.Equal(t, "last run 3h ago", ins.snap.subtitle)
+}
+
 func TestHealthLabel_AllVariants(t *testing.T) {
 	// Words are sent verbatim to Claude — typos here propagate into
 	// every chat response. Pin the spelling.

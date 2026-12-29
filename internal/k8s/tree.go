@@ -171,7 +171,7 @@ type AppInfo struct {
 	HPA *HPABadge
 
 	// CronJob-specific.
-	NextSchedule string // human "14m" or empty
+	LastSchedule string // human age of the last run, "14m", or empty
 
 	Health Health
 }
@@ -946,9 +946,8 @@ func cronJobToApp(c batchv1.CronJob) AppInfo {
 		a.Health = HealthDegraded
 	}
 	if !c.Status.LastScheduleTime.IsZero() {
-		// Approximate "next" as schedule + (now - last). We don't parse cron
-		// here — that needs a robonext library. For now show "last: …".
-		a.NextSchedule = "last " + HumanAge(c.Status.LastScheduleTime.Time)
+		// The next run would take a cron parser; the last one is a fact.
+		a.LastSchedule = HumanAge(c.Status.LastScheduleTime.Time)
 	}
 	return a
 }

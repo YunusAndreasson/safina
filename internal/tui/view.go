@@ -184,8 +184,11 @@ func (m *Model) render() string {
 		return m.composeCard(base, m.renderConfirmModal(verb+" node", m.nodeTarget.Name))
 	case stateDrainConfirm:
 		subj := m.nodeTarget.Name
-		if m.drainConfirmPods >= 0 {
+		switch {
+		case m.drainConfirmPods >= 0:
 			subj = fmt.Sprintf("%s · evicts %d pods", m.nodeTarget.Name, m.drainConfirmPods)
+		case m.drainConfirmPods == drainPodsUnknown:
+			subj = m.nodeTarget.Name + " · pod count unknown"
 		}
 		return m.composeCard(base, m.renderConfirmModal("drain node", subj))
 	default:

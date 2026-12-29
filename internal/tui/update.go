@@ -539,10 +539,14 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.raiseStatus("forward stopped")
 
 	case sections.PodsOnNodeMsg:
+		if m.state != stateDrainConfirm || msg.Node != m.nodeTarget.Name || msg.Context != m.ctx.ActiveContext {
+			// The confirm is closed or asks about another node by now.
+			return m, nil
+		}
 		if msg.Err != nil {
 			// Surface but don't bail — the user can still confirm with an
 			// unknown count if they really mean to drain.
-			m.drainConfirmPods = 0
+			m.drainConfirmPods = drainPodsUnknown
 			return m, m.raiseError("count pods: " + msg.Err.Error())
 		}
 		m.drainConfirmPods = msg.Count
@@ -575,7 +579,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.raiseError("drain: " + msg.Event.Err.Error())
 			}
 			m.tree.InvalidateFocus()
-			return m, tea.Batch(m.raiseStatus("drained · "+m.nodeTarget.Name), m.loadTreeFocus())
+			return m, tea.Batch(m.raiseStatus("drained · "+m.drain.Node()), m.loadTreeFocus())
 		}
 		// Still going — request the next event. The DrainStartedMsg case
 		// kicked off the first read; we keep the chain going from here.
@@ -1978,11 +1982,11 @@ func (m *Model) handleRowVerb(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		}
 		m.nodeTarget.Name = info.Name
 		m.nodeTarget.Schedulable = info.Schedulable
-		m.drainConfirmPods = -1
+		m.drainConfirmPods = drainPodsLoading
 		m.state = stateDrainConfirm
-		// Fetch the pod count async; the confirm modal renders "?"
-		// while we wait. Fast on most clusters but we don't want to
-		// block the keypress on the API.
+		// Fetch the pod count async; the confirm modal shows only the
+		// node's name while we wait. Fast on most clusters but we don't
+		// want to block the keypress on the API.
 		return sections.CountPodsOnNode(m.ctx.Background, m.ctx.Manager, m.ctx.ActiveContext, info.Name), true
 	case key.Matches(msg, m.ctx.Keys.Logs):
 		switch ref.Kind {
