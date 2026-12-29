@@ -180,7 +180,7 @@ func TestConnectionsForConfigMap_ReverseScansNamespaceOnly(t *testing.T) {
 	b := mk("shop", "b")
 	c := mk("other", "c")
 	cs := fake.NewSimpleClientset(a, b, c)
-	conns, err := ConnectionsForConfigMap(context.Background(), cs, "shop", "shared")
+	conns, err := (&Client{Clientset: cs}).ConnectionsForConfigMap(context.Background(), "shop", "shared")
 	require.NoError(t, err)
 	assert.Empty(t, conns.Uses, "ConfigMaps don't have a forward direction")
 	usedBy := refSet(conns.UsedBy)

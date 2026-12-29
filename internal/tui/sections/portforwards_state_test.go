@@ -117,7 +117,6 @@ func TestForwards_MoveCursor_NoOpOnEmpty(t *testing.T) {
 	f.MoveCursor(1)
 	f.MoveCursor(-1)
 	assert.Empty(t, f.CursorRowID())
-	assert.True(t, f.Empty())
 }
 
 func TestForwards_CursorRowID_EmptyOnUnpopulated(t *testing.T) {
@@ -125,14 +124,14 @@ func TestForwards_CursorRowID_EmptyOnUnpopulated(t *testing.T) {
 	assert.Empty(t, f.CursorRowID(), "fresh Forwards has no rows; CursorRowID must report empty, not crash")
 }
 
-// TestForwards_View_EmptyHasHelpfulHint pins the no-forwards body so a
+// TestForwards_Body_EmptyHasHelpfulHint pins the no-forwards body so a
 // future refactor doesn't accidentally render a blank panel and leave
 // the user wondering whether the modal opened at all.
-func TestForwards_View_EmptyHasHelpfulHint(t *testing.T) {
+func TestForwards_Body_EmptyHasHelpfulHint(t *testing.T) {
 	f := Forwards{theme: theme.Default()}
-	body := f.View(80)
+	body := f.Body(80, 24)
 	assert.Contains(t, body, "no active forwards")
-	assert.Contains(t, ansi.Strip(body), "f start on a pod or service")
+	assert.Contains(t, ansi.Strip(body), "f start on a Pod or Service")
 }
 
 func TestForwardsSelectedTargetStaysVisible(t *testing.T) {

@@ -20,7 +20,7 @@ import (
 func fixture(t *testing.T) (*Store, string, inv.Investigation, inv.Alternative) {
 	t.Helper()
 	dir := t.TempDir()
-	s, err := Open(dir)
+	s, err := OpenRedacted(dir, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, s.Close()) })
 	current, err := s.Start(inv.Investigation{Session: "claude-a", Cluster: "cluster-a", Context: "production"}, "start")
@@ -28,6 +28,21 @@ func fixture(t *testing.T) (*Store, string, inv.Investigation, inv.Alternative) 
 	replicas := int32(3)
 	a := inv.Alternative{Target: inv.Target{Cluster: current.Cluster, APIVersion: "apps/v1", Kind: "Deployment", Namespace: "payments", Name: "api", UID: "uid-a"}, Observed: inv.Observed{ResourceVersion: "12", Generation: 2, Time: time.Now().UTC()}, Action: inv.Action{Kind: "scale", Replicas: &replicas}}
 	return s, dir, current, a
+}
+
+// selectProposal selects a revision with the review that the broker would prepare for it.
+func selectProposal(s *Store, id, proposal string, revision int, review string, overrides ...string) (inv.Execution, bool, error) {
+	r := inv.Review{ID: review, Digest: "digest", Investigation: id, Proposal: proposal, Revision: revision, ResourceVersion: "12"}
+	current, err := s.Get(id)
+	if err != nil {
+		return inv.Execution{}, false, err
+	}
+	for _, p := range current.Proposals {
+		if p.ID == proposal && p.Revision == revision {
+			r.Target, r.Action = p.Alternative.Target, p.Alternative.Action
+		}
+	}
+	return s.SelectReviewed(r, "operator", overrides)
 }
 
 func TestConcurrentSubmissionsRecoveryAndSessions(t *testing.T) {
@@ -66,7 +81,7 @@ func TestConcurrentSubmissionsRecoveryAndSessions(t *testing.T) {
 	require.Len(t, view.Proposals, 2)
 	require.EqualValues(t, 3, *view.Proposals[0].Alternative.Action.Replicas)
 	require.NoError(t, s.Close())
-	reopened, err := Open(dir)
+	reopened, err := OpenRedacted(dir, nil)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, reopened.Close()) }()
 	view, err = reopened.Get(current.ID)
@@ -92,13 +107,13 @@ func TestImmutableRevisionAndCompetingClaims(t *testing.T) {
 	next, err := s.Revise(current.ID, p.ID, 1, "operator", edited)
 	require.NoError(t, err)
 	require.Equal(t, 2, next.Revision)
-	_, _, err = s.Select(current.ID, p.ID, 1, "review", "digest", "operator", nil)
+	_, _, err = selectProposal(s, current.ID, p.ID, 1, "review")
 	require.ErrorIs(t, err, inv.ErrConflict)
 	var claims atomic.Int32
 	var wg sync.WaitGroup
 	for _, candidate := range []inv.Proposal{next, view.Proposals[1]} {
 		wg.Go(func() {
-			_, claimed, selectErr := s.Select(current.ID, candidate.ID, candidate.Revision, "review", "digest", "operator", []string{"hpa"})
+			_, claimed, selectErr := selectProposal(s, current.ID, candidate.ID, candidate.Revision, "review", "hpa")
 			if selectErr != nil && !errors.Is(selectErr, inv.ErrConflict) {
 				t.Error(selectErr)
 			}
@@ -115,17 +130,17 @@ func TestImmutableRevisionAndCompetingClaims(t *testing.T) {
 	require.Len(t, view.Executions, 1)
 	require.Equal(t, a.Rationale, view.Proposals[0].Alternative.Rationale)
 	decision := view.Decisions[0]
-	_, claimed, err := s.Select(current.ID, decision.Proposal, decision.Revision, "review", "digest", "operator", nil)
+	_, claimed, err := selectProposal(s, current.ID, decision.Proposal, decision.Revision, "review")
 	require.NoError(t, err)
 	require.False(t, claimed)
 	require.NoError(t, s.Close())
-	reopened, err := Open(dir)
+	reopened, err := OpenRedacted(dir, nil)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, reopened.Close()) }()
 	view, err = reopened.Get(current.ID)
 	require.NoError(t, err)
 	require.Equal(t, "unknown", view.Executions[0].State)
-	_, claimed, err = reopened.Select(current.ID, decision.Proposal, decision.Revision, "review", "digest", "operator", nil)
+	_, claimed, err = selectProposal(reopened, current.ID, decision.Proposal, decision.Revision, "review")
 	require.NoError(t, err)
 	require.False(t, claimed)
 	require.ErrorIs(t, reopened.RecordOutcome(current.ID, inv.Execution{ID: view.Executions[0].ID, State: "completed"}), inv.ErrConflict)
@@ -139,27 +154,27 @@ func TestRecordingFailureNeverGrantsClaim(t *testing.T) {
 	require.NoError(t, err)
 	p := view.Proposals[0]
 	s.syncFile = func() error { return errors.New("disk unavailable") }
-	_, claimed, err := s.Select(current.ID, p.ID, 1, "review", "digest", "operator", nil)
+	_, claimed, err := selectProposal(s, current.ID, p.ID, 1, "review")
 	require.ErrorIs(t, err, inv.ErrRecording)
 	require.False(t, claimed)
 	_, err = s.Submit(current.ID, "claude-a", "new", []inv.Alternative{a})
 	require.ErrorIs(t, err, inv.ErrRecording)
 	require.NoError(t, s.Close())
 	// A failed sync may still have written the intent. Recovery is conservative.
-	reopened, err := Open(dir)
+	reopened, err := OpenRedacted(dir, nil)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, reopened.Close()) }()
 	view, err = reopened.Get(current.ID)
 	require.NoError(t, err)
 	require.Equal(t, "unknown", view.Executions[0].State)
-	_, claimed, err = reopened.Select(current.ID, p.ID, 1, "review", "digest", "operator", nil)
+	_, claimed, err = selectProposal(reopened, current.ID, p.ID, 1, "review")
 	require.NoError(t, err)
 	require.False(t, claimed)
 }
 
 func TestTailRecoveryAndExclusiveLock(t *testing.T) {
 	s, dir, current, _ := fixture(t)
-	_, err := Open(dir)
+	_, err := OpenRedacted(dir, nil)
 	require.Error(t, err)
 	require.NoError(t, s.Close())
 	f, err := os.OpenFile(filepath.Join(dir, "journal.jsonl"), os.O_APPEND|os.O_WRONLY, 0o600) // #nosec G304 -- Test-owned temporary journal.
@@ -167,7 +182,7 @@ func TestTailRecoveryAndExclusiveLock(t *testing.T) {
 	_, err = f.WriteString(`{"version":1,"partial":`)
 	require.NoError(t, err)
 	require.NoError(t, f.Close())
-	reopened, err := Open(dir)
+	reopened, err := OpenRedacted(dir, nil)
 	require.NoError(t, err)
 	_, err = reopened.Get(current.ID)
 	require.NoError(t, err)
@@ -179,7 +194,7 @@ func TestTailRecoveryAndExclusiveLock(t *testing.T) {
 	_, err = reopened.Start(inv.Investigation{Session: "new", Cluster: "cluster-a", Context: "a"}, "start")
 	require.NoError(t, err)
 	require.NoError(t, reopened.Close())
-	again, err := Open(dir)
+	again, err := OpenRedacted(dir, nil)
 	require.NoError(t, err)
 	require.NoError(t, again.Close())
 }
@@ -188,7 +203,7 @@ func TestCompleteCorruptionBlocksOpen(t *testing.T) {
 	for _, line := range []string{"not json\n", "{\"version\":99,\"eventId\":\"a\",\"sequence\":1,\"type\":\"started\",\"time\":\"2026-01-01T00:00:00Z\",\"payload\":{}}\n"} {
 		dir := t.TempDir()
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "journal.jsonl"), []byte(line), 0o600))
-		_, err := Open(dir)
+		_, err := OpenRedacted(dir, nil)
 		require.Error(t, err)
 		b, err := os.ReadFile(filepath.Join(dir, "journal.jsonl")) // #nosec G304 -- Test-owned temporary journal.
 		require.NoError(t, err)
@@ -217,7 +232,7 @@ func TestOutboxSurvivesFailedDeliveryAndAcknowledgement(t *testing.T) {
 			break
 		}
 	}
-	reopened, err := Open(dir)
+	reopened, err := OpenRedacted(dir, nil)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, reopened.Close()) }()
 	require.NoError(t, reopened.Deliver(journal.AppendDurable))
@@ -237,14 +252,14 @@ func TestRejectedAlternativeAndAcceptedOutcomeRecovery(t *testing.T) {
 	require.NoError(t, err)
 	first, second := view.Proposals[0], view.Proposals[1]
 	require.NoError(t, s.Reject(current.ID, first.ID, 1, "operator"))
-	_, _, err = s.Select(current.ID, first.ID, 1, "review", "digest", "operator", nil)
+	_, _, err = selectProposal(s, current.ID, first.ID, 1, "review")
 	require.ErrorIs(t, err, inv.ErrConflict)
-	execution, claimed, err := s.Select(current.ID, second.ID, 1, "review", "digest", "operator", nil)
+	execution, claimed, err := selectProposal(s, current.ID, second.ID, 1, "review")
 	require.NoError(t, err)
 	require.True(t, claimed)
 	require.NoError(t, s.RecordOutcome(current.ID, inv.Execution{ID: execution.ID, State: "accepted", UID: "uid", ResourceVersion: "2", Generation: 2}))
 	require.NoError(t, s.Close())
-	reopened, err := Open(dir)
+	reopened, err := OpenRedacted(dir, nil)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, reopened.Close()) }()
 	view, err = reopened.Get(current.ID)
@@ -277,7 +292,7 @@ func TestOutcomeLinksItsDecisionAcrossMultipleGroups(t *testing.T) {
 		view, err := s.Get(current.ID)
 		require.NoError(t, err)
 		p := view.Proposals[len(view.Proposals)-1]
-		execution, claimed, err := s.Select(current.ID, p.ID, 1, key, "digest", "operator", nil)
+		execution, claimed, err := selectProposal(s, current.ID, p.ID, 1, key)
 		require.NoError(t, err)
 		require.True(t, claimed)
 		executions = append(executions, execution)
@@ -319,7 +334,7 @@ func TestIndexOmitsHeavyHistoryAndActiveKeepsRecoveryWork(t *testing.T) {
 	require.Equal(t, a.Rationale, full.Proposals[0].Alternative.Rationale)
 	require.Len(t, full.Evidence, 1)
 	require.Empty(t, s.Active())
-	op, _, err := s.Select(current.ID, full.Proposals[0].ID, 1, "review", "digest", "operator", nil)
+	op, _, err := selectProposal(s, current.ID, full.Proposals[0].ID, 1, "review")
 	require.NoError(t, err)
 	require.Empty(t, s.Active()) // Intent is owned by the sender, not the monitor.
 	op.State = "accepted"
@@ -376,7 +391,7 @@ func TestSlowDeliveryDoesNotBlockStateReads(t *testing.T) {
 
 func TestRecoveryAtJournalSizeBoundary(t *testing.T) {
 	makeJournal := func(dir, padding string) int64 {
-		s, err := Open(dir)
+		s, err := OpenRedacted(dir, nil)
 		require.NoError(t, err)
 		current := inv.Investigation{
 			ID: "boundary", Session: "qa", Cluster: "cluster", Context: "test", Summary: padding,
@@ -391,7 +406,7 @@ func TestRecoveryAtJournalSizeBoundary(t *testing.T) {
 	size := makeJournal(t.TempDir(), "")
 	dir := t.TempDir()
 	makeJournal(dir, strings.Repeat("x", MaxRecordBytes-int(size)-40))
-	s, err := Open(dir)
+	s, err := OpenRedacted(dir, nil)
 	require.NoError(t, err, "a valid persisted intent must remain recoverable")
 	if s != nil {
 		defer func() { require.NoError(t, s.Close()) }()
@@ -402,7 +417,7 @@ func TestRecoveryAtJournalSizeBoundary(t *testing.T) {
 		op.Detail = "read-only reconciliation observed matching state; still unknown"
 		require.NoError(t, s.RecordOutcome(current.ID, op))
 		require.NoError(t, s.Close())
-		s, err = Open(dir)
+		s, err = OpenRedacted(dir, nil)
 		require.NoError(t, err)
 		replayed, err := s.Get(current.ID)
 		require.NoError(t, err)
@@ -422,7 +437,7 @@ func TestCompactOutcomeRejectsCorruptReferences(t *testing.T) {
 			require.NoError(t, err)
 			current, err = s.Get(current.ID)
 			require.NoError(t, err)
-			op, _, err := s.Select(current.ID, current.Proposals[0].ID, 1, "review", "digest", "operator", nil)
+			op, _, err := selectProposal(s, current.ID, current.Proposals[0].ID, 1, "review")
 			require.NoError(t, err)
 			op.State, op.UID, op.ResourceVersion = "accepted", "uid", "version"
 			require.NoError(t, s.RecordOutcome(current.ID, op))
@@ -450,7 +465,7 @@ func TestCompactOutcomeRejectsCorruptReferences(t *testing.T) {
 			lines[len(lines)-1], err = json.Marshal(last)
 			require.NoError(t, err)
 			require.NoError(t, os.WriteFile(path, append(bytes.Join(lines, []byte("\n")), '\n'), 0o600)) //nolint:gosec // Journal path inside this test's temporary directory.
-			_, err = Open(dir)
+			_, err = OpenRedacted(dir, nil)
 			require.Error(t, err)
 		})
 	}
@@ -502,7 +517,7 @@ func TestCaptureNormalizesBinaryBeforeTruncation(t *testing.T) {
 	require.Contains(t, captured.Text, "prefix\uFFFD"+strings.Repeat("x", 100))
 	require.LessOrEqual(t, len(captured.Text), 16<<10)
 	require.NoError(t, s.Close())
-	reopened, err := Open(dir)
+	reopened, err := OpenRedacted(dir, nil)
 	require.NoError(t, err)
 	defer func() { _ = reopened.Close() }()
 	got, err := reopened.Get(current.ID)
@@ -519,7 +534,7 @@ func TestTornCompactAcceptanceRecoversWithoutNewClaim(t *testing.T) {
 			current, err = s.Get(current.ID)
 			require.NoError(t, err)
 			proposal := current.Proposals[0]
-			op, claimed, err := s.Select(current.ID, proposal.ID, 1, "review", "digest", "operator", nil)
+			op, claimed, err := selectProposal(s, current.ID, proposal.ID, 1, "review")
 			require.NoError(t, err)
 			require.True(t, claimed)
 			op.State, op.UID, op.ResourceVersion = "accepted", "uid", "version"
@@ -538,7 +553,7 @@ func TestTornCompactAcceptanceRecoversWithoutNewClaim(t *testing.T) {
 				keep = len(tail) - 1
 			}
 			require.NoError(t, os.Truncate(path, int64(start+keep)))
-			reopened, err := Open(dir)
+			reopened, err := OpenRedacted(dir, nil)
 			require.NoError(t, err)
 			tails, err := filepath.Glob(filepath.Join(dir, "*.tail"))
 			require.NoError(t, err)
@@ -549,11 +564,11 @@ func TestTornCompactAcceptanceRecoversWithoutNewClaim(t *testing.T) {
 			recovered, err := reopened.Get(current.ID)
 			require.NoError(t, err)
 			require.Equal(t, "unknown", recovered.Executions[0].State)
-			_, claimed, err = reopened.Select(current.ID, proposal.ID, 1, "review", "digest", "operator", nil)
+			_, claimed, err = selectProposal(reopened, current.ID, proposal.ID, 1, "review")
 			require.NoError(t, err)
 			require.False(t, claimed)
 			require.NoError(t, reopened.Close())
-			again, err := Open(dir)
+			again, err := OpenRedacted(dir, nil)
 			require.NoError(t, err)
 			defer func() { _ = again.Close() }()
 			recovered, err = again.Get(current.ID)

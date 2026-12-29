@@ -272,14 +272,13 @@ func GetPVByName(ctx context.Context, cs kubernetes.Interface, name string) (*PV
 		claim = pv.Spec.ClaimRef.Namespace + "/" + pv.Spec.ClaimRef.Name
 	}
 	return &PVInfo{
-		Name:         pv.Name,
-		Capacity:     capacity,
-		Status:       pv.Status.Phase,
-		Claim:        claim,
-		StorageClass: pv.Spec.StorageClassName,
-		AccessModes:  slices.Clone(pv.Spec.AccessModes),
-		Reclaim:      pv.Spec.PersistentVolumeReclaimPolicy,
-		Age:          HumanAge(pv.CreationTimestamp.Time),
+		Name:        pv.Name,
+		Capacity:    capacity,
+		Status:      pv.Status.Phase,
+		Claim:       claim,
+		AccessModes: slices.Clone(pv.Spec.AccessModes),
+		Reclaim:     pv.Spec.PersistentVolumeReclaimPolicy,
+		Age:         HumanAge(pv.CreationTimestamp.Time),
 	}, nil
 }
 

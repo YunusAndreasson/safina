@@ -45,26 +45,17 @@ func TestCachedReverseConnectionsMatchDirect(t *testing.T) {
 	t.Cleanup(client.StopInformers)
 	waitForConnectionCaches(t, client)
 	type resolver func(context.Context, string, string) (Connections, error)
+	direct := &Client{Clientset: directCS} // without caches, it asks the API
 	cases := []struct {
 		name    string
 		resolve resolver
 		direct  resolver
 	}{
-		{"checkout-config", client.ConnectionsForConfigMap, func(ctx context.Context, ns, name string) (Connections, error) {
-			return ConnectionsForConfigMap(ctx, directCS, ns, name)
-		}},
-		{"checkout-env", client.ConnectionsForSecret, func(ctx context.Context, ns, name string) (Connections, error) {
-			return ConnectionsForSecret(ctx, directCS, ns, name)
-		}},
-		{"checkout-tls", client.ConnectionsForSecret, func(ctx context.Context, ns, name string) (Connections, error) {
-			return ConnectionsForSecret(ctx, directCS, ns, name)
-		}},
-		{"registry-pull", client.ConnectionsForSecret, func(ctx context.Context, ns, name string) (Connections, error) {
-			return ConnectionsForSecret(ctx, directCS, ns, name)
-		}},
-		{"checkout-sa", client.ConnectionsForServiceAccount, func(ctx context.Context, ns, name string) (Connections, error) {
-			return ConnectionsForServiceAccount(ctx, directCS, ns, name)
-		}},
+		{"checkout-config", client.ConnectionsForConfigMap, direct.ConnectionsForConfigMap},
+		{"checkout-env", client.ConnectionsForSecret, direct.ConnectionsForSecret},
+		{"checkout-tls", client.ConnectionsForSecret, direct.ConnectionsForSecret},
+		{"registry-pull", client.ConnectionsForSecret, direct.ConnectionsForSecret},
+		{"checkout-sa", client.ConnectionsForServiceAccount, direct.ConnectionsForServiceAccount},
 	}
 	dep, err := client.Informers().Deployments().Deployments("shop").Get("checkout")
 	require.NoError(t, err)
@@ -95,8 +86,10 @@ func TestCachedReverseConnectionsMatchDirect(t *testing.T) {
 func TestReverseConnectionsFallBackUntilEveryWorkloadCacheIsReady(t *testing.T) {
 	cs := fake.NewSimpleClientset(connectionCacheObjects()...)
 	client := &Client{Clientset: cs, informerCS: fake.NewSimpleClientset(connectionCacheObjects()...)}
-	want, err := ConnectionsForConfigMap(t.Context(), cs, "shop", "checkout-config")
+	direct := &Client{Clientset: cs}
+	want, err := direct.ConnectionsForConfigMap(t.Context(), "shop", "checkout-config")
 	require.NoError(t, err)
+	require.Len(t, want.UsedBy, 5)
 	checkFallback := func(namespace string, expected Connections) {
 		t.Helper()
 		cs.ClearActions()
@@ -115,8 +108,9 @@ func TestReverseConnectionsFallBackUntilEveryWorkloadCacheIsReady(t *testing.T) 
 	client.Informers().jobs.synced.Store(false) // one required kind still unavailable
 	checkFallback("shop", want)
 	client.Informers().jobs.synced.Store(true)
-	wantAll, err := ConnectionsForConfigMap(t.Context(), cs, "", "checkout-config")
+	wantAll, err := direct.ConnectionsForConfigMap(t.Context(), "", "checkout-config")
 	require.NoError(t, err)
+	require.Len(t, wantAll.UsedBy, 6)
 	checkFallback("", wantAll)
 }
 

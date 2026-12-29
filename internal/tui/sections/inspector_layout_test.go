@@ -59,24 +59,14 @@ func TestConnectedShowsBothDirectionsWithoutOrphanHeadings(t *testing.T) {
 	}
 }
 
-func TestInspectorSummaryWrapsLongHealthInsteadOfDroppingIt(t *testing.T) {
-	c := newEventsCtx()
-	inspector := NewInspector()
-	inspector.snap = &inspectorSnapshot{title: "Deployment · api", statusText: "Progress deadline exceeded while waiting for updated replicas", statusKind: "bad"}
-	body := ansi.Strip(inspector.renderBody(c, 28, 8))
-	require.Contains(t, strings.Join(strings.Fields(body), " "), inspector.snap.statusText)
-	for _, row := range strings.Split(body, "\n") {
-		require.LessOrEqual(t, ansi.StringWidth(row), 28)
-	}
-}
-
 func TestReadinessLivesInSummaryWithoutRepeatedReplicasRow(t *testing.T) {
 	c := newEventsCtx()
 	inspector := NewInspector()
 	inspector.snap = &inspectorSnapshot{title: "Deployment · api", statusText: "Progressing", statusKind: "warn", sections: []inspectorSection{{rows: []inspectorRow{{label: "replicas", value: "3 updated · 2 ready · 3 desired"}, {label: "strategy", value: "RollingUpdate"}}}}}
+	full, _ := inspector.Status(c)
+	require.Equal(t, "Deployment · Progressing · 3 updated · 2 ready · 3 desired", ansi.Strip(full))
 	body := ansi.Strip(inspector.renderBody(c, 90, 12))
-	require.Contains(t, strings.Split(body, "\n")[0], "Deployment · Progressing · 3 updated · 2 ready · 3 desired")
-	require.Equal(t, 1, strings.Count(body, "2 ready"))
+	require.NotContains(t, body, "2 ready")
 	require.NotContains(t, body, "replicas")
 	require.Contains(t, body, "strategy")
 }

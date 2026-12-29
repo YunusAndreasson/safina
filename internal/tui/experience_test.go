@@ -69,7 +69,7 @@ func TestOperationProgressRejectsOldResponseAndReportsFailure(t *testing.T) {
 	m := NewModel(&k8s.Manager{}, &config.AppConfig{})
 	m.ctx.ActiveContext = "demo"
 	target := sections.WorkloadTarget{Context: "demo", Namespace: "shop", Kind: k8s.AppKindDeployment, Name: "web"}
-	m.trackOperation(target, "restart")
+	m.trackRecordedOperation(target, "restart", nil, "")
 	var key string
 	var op operation
 	for key, op = range m.operations {

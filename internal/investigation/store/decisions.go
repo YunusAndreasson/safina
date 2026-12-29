@@ -62,33 +62,25 @@ func (s *Store) Revise(id, proposal string, revision int, operator string, alter
 	return clone(current).Proposals[len(current.Proposals)-1], nil
 }
 
-// Select atomically persists selection, sibling invalidation, decision, intent
-// and the sole execution claim. The bool grants a send only to the first caller
-// after a successful sync. Repeated selections and replay NEVER grant a send.
-// This internal primitive is not an approval interface: M2 must validate a
-// broker-prepared review and explicit operator intent before calling it.
-func (s *Store) Select(id, proposal string, revision int, review, digest, operator string, overrides []string) (inv.Execution, bool, error) {
-	return s.selectPrepared(id, proposal, revision, review, digest, operator, overrides, nil)
-}
-
+// SelectReviewed atomically persists selection, sibling invalidation, decision,
+// intent and the sole execution claim. The bool grants a send only to the first
+// caller after a successful sync. Repeated selections and replay NEVER grant a send.
+// It is not an approval interface: the caller must validate the prepared review
+// and explicit operator intent first.
 func (s *Store) SelectReviewed(r inv.Review, operator string, overrides []string) (inv.Execution, bool, error) {
-	return s.selectPrepared(r.Investigation, r.Proposal, r.Revision, r.ID, r.Digest, operator, overrides, &r)
-}
-
-func (s *Store) selectPrepared(id, proposal string, revision int, review, digest, operator string, overrides []string, prepared *inv.Review) (inv.Execution, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	original, ok := s.investigations[id]
+	original, ok := s.investigations[r.Investigation]
 	if !ok {
 		return inv.Execution{}, false, inv.ErrNotFound
 	}
-	if review == "" || digest == "" || operator == "" {
+	if r.ID == "" || r.Digest == "" || operator == "" {
 		return inv.Execution{}, false, inv.ErrInvalid
 	}
 	current := clone(original)
 	for _, d := range current.Decisions {
-		if d.Choice == "select" && d.Proposal == proposal && d.Revision == revision {
-			if d.Review != review || d.Digest != digest {
+		if d.Choice == "select" && d.Proposal == r.Proposal && d.Revision == r.Revision {
+			if d.Review != r.ID || d.Digest != r.Digest {
 				return inv.Execution{}, false, inv.ErrConflict
 			}
 			for _, op := range current.Executions {
@@ -98,11 +90,11 @@ func (s *Store) selectPrepared(id, proposal string, revision int, review, digest
 			}
 		}
 	}
-	p, err := pending(&current, proposal, revision)
+	p, err := pending(&current, r.Proposal, r.Revision)
 	if err != nil {
 		return inv.Execution{}, false, err
 	}
-	if prepared != nil && (prepared.Target != p.Alternative.Target || !reflect.DeepEqual(prepared.Action, p.Alternative.Action) || prepared.ResourceVersion == "" || prepared.Noop) {
+	if r.Target != p.Alternative.Target || !reflect.DeepEqual(r.Action, p.Alternative.Action) || r.ResourceVersion == "" || r.Noop {
 		return inv.Execution{}, false, inv.ErrConflict
 	}
 	group := p.Group
@@ -114,7 +106,7 @@ func (s *Store) selectPrepared(id, proposal string, revision int, review, digest
 		}
 	}
 	now := time.Now().UTC()
-	d := inv.Decision{Prepared: prepared, ID: inv.ID(), Proposal: proposal, Revision: revision, Review: review, Digest: digest, Operator: operator, Time: now, Choice: "select", Overrides: overrides, Operation: inv.ID()}
+	d := inv.Decision{Prepared: &r, ID: inv.ID(), Proposal: r.Proposal, Revision: r.Revision, Review: r.ID, Digest: r.Digest, Operator: operator, Time: now, Choice: "select", Overrides: overrides, Operation: inv.ID()}
 	op := inv.Execution{ID: d.Operation, Claim: inv.ID(), Decision: d.ID, State: "intent", Time: now}
 	current.Decisions = append(current.Decisions, d)
 	current.Executions = append(current.Executions, op)

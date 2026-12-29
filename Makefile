@@ -1,4 +1,4 @@
-.PHONY: build install dev clean test test-race verify verify-all site-verify tidy lint lint-fix fmt bench-build bench-seed bench-teardown bench-quick bench-full bench-record versus-build versus-k9s versus-quick versus
+.PHONY: build install dev clean test test-race verify verify-all deadcode site-verify tidy lint lint-fix fmt bench-build bench-seed bench-teardown bench-quick bench-full bench-record versus-build versus-k9s versus-quick versus
 
 BINARY_NAME = safina
 .DEFAULT_GOAL := build
@@ -8,6 +8,7 @@ NATIVE_CACHE ?= $(CURDIR)/.build/libghostty
 export PKG_CONFIG_PATH := $(NATIVE_CACHE)/native/lib/pkgconfig:$(PKG_CONFIG_PATH)
 GOLANGCI_LINT_VERSION = v2.16.0
 GOLANGCI_LINT = go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+DEADCODE = go run golang.org/x/tools/cmd/deadcode@v0.54.0
 GO_BIN_DIR = $(shell go env GOBIN)
 ifeq ($(strip $(GO_BIN_DIR)),)
 GO_BIN_DIR = $(shell go env GOPATH | cut -d ':' -f 1)/bin
@@ -24,7 +25,7 @@ BENCH_KUBECONFIG ?= $(HOME)/.kube/config
 native:
 	python3 scripts/build-libghostty.py --cache "$(NATIVE_CACHE)"
 
-build dev test test-race verify lint lint-fix fmt bench-build versus-build: native
+build dev test test-race verify deadcode lint lint-fix fmt bench-build versus-build: native
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(BINARY_NAME) $(MAIN_PATH)
@@ -52,8 +53,19 @@ verify:
 	go mod verify
 	$(GOLANGCI_LINT) fmt --diff ./cmd/... ./internal/...
 	$(GOLANGCI_LINT) run ./...
+	$(MAKE) --no-print-directory deadcode
 	go test -race ./...
 	go build ./...
+
+# Functions no program reaches, so that only tests keep them alive. testutil and
+# bench exist for tests and measurements. Linux only: safina-versus does not
+# build elsewhere, and what only it calls would be listed.
+deadcode:
+ifeq ($(shell uname),Linux)
+	@found="$$($(DEADCODE) ./...)" || exit 1; \
+	found="$$(printf '%s\n' "$$found" | grep -vE '^(internal/k8s/(testutil|bench)/|$$)')"; \
+	if [ -n "$$found" ]; then printf '%s\n' "$$found"; exit 1; fi
+endif
 
 site-verify:
 	cd site && pnpm verify

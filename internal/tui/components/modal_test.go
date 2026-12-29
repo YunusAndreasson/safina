@@ -91,18 +91,18 @@ func TestDefaultStr(t *testing.T) {
 	assert.Equal(t, "fallback", defaultStr("", "fallback"))
 }
 
-func TestRenderModalStatusBar_DefaultHint(t *testing.T) {
+func TestFilterRow_HiddenWhileUnused(t *testing.T) {
 	tm := theme.Default()
-	f := NewFilter(tm)
-	got := RenderModalStatusBar(tm, 120, f, nil)
-	assert.Contains(t, got, "/ filter")
+	_, shown := FilterRow(tm, NewFilter(tm))
+	assert.False(t, shown)
 }
 
-func TestRenderModalStatusBar_WithFilterValue(t *testing.T) {
+func TestFilterRow_WithFilterValue(t *testing.T) {
 	tm := theme.Default()
 	f := NewFilter(tm)
 	f.input.SetValue("production")
 	f.Close()
-	got := RenderModalStatusBar(tm, 120, f, nil)
+	got, shown := FilterRow(tm, f)
+	assert.True(t, shown)
 	assert.Contains(t, got, "production")
 }

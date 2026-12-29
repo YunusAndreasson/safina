@@ -107,7 +107,6 @@ type Store struct {
 	closed     bool
 	closing    bool
 	captures   map[*Capture]struct{}
-	lastPrune  time.Time
 }
 
 func ID() string {

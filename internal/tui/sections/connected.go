@@ -38,9 +38,8 @@ type Connected struct {
 }
 
 // connectedSnapshot is the kind-erased payload the render path consumes.
-// title and subtitle frame the panel; rows are grouped by direction.
+// subtitle frames the panel; rows are grouped by direction.
 type connectedSnapshot struct {
-	title    string
 	subtitle string
 	uses     []k8s.ConnectedRef
 	usedBy   []k8s.ConnectedRef
@@ -94,7 +93,6 @@ func (c *Connected) SetSelection(ctx context.Context, mgr *k8s.Manager, contextN
 			hint = "select a resource to see its connections"
 		}
 		c.snap = &connectedSnapshot{
-			title:         connectedTitle(ref),
 			subtitle:      hint,
 			notApplicable: true,
 		}
@@ -331,14 +329,8 @@ func connectedSupportsKind(ref NodeRef) bool {
 	return false
 }
 
-// connectedTitle is the panel headline for kinds without a fetched payload —
-// the same "Kind · Name" pattern the inspector uses.
-func connectedTitle(ref NodeRef) string {
-	return selectionTitle(ref)
-}
-
 func (c *Connected) buildSnapshot(ref NodeRef, conns *k8s.Connections) *connectedSnapshot {
-	s := &connectedSnapshot{title: connectedTitle(ref)}
+	s := &connectedSnapshot{}
 	if conns != nil {
 		s.uses = conns.Uses
 		s.usedBy = conns.UsedBy

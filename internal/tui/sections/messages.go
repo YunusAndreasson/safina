@@ -52,7 +52,6 @@ type ActionDoneMsg struct {
 type LogStreamStartedMsg struct {
 	Err     error
 	Request uint64
-	Pod     string
 	Ch      chan k8s.PodLogEvent
 }
 

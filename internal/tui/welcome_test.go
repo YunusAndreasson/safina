@@ -27,7 +27,6 @@ func TestHarbourShowsTheSailAboveTheClustersAtEverySize(t *testing.T) {
 			plain := ansi.Strip(frame)
 			require.Contains(t, plain, "s a f i n a")
 			require.Contains(t, plain, "The Kubernetes TUI")
-			require.Empty(t, m.tabHitboxes)
 			require.Empty(t, m.backLabel(), "the Harbour is the root: nothing to go back to")
 			for _, c := range contexts {
 				require.Contains(t, plain, c.Name, "the cluster list always fits at %v", size)

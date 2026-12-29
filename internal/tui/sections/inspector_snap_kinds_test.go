@@ -118,7 +118,6 @@ func TestInspectIngressSnap_OmitsHostsRestatesTLSAndBackends(t *testing.T) {
 	t.Run("backends listed without restating hosts column", func(t *testing.T) {
 		ing := k8s.IngressInfo{Name: "web", Hosts: "foo.example.com,bar.example.com", Class: "nginx"}
 		det := &inspectorDetail{ingress: &k8s.IngressDetail{
-			Rules: 2,
 			Backends: []k8s.IngressBackend{
 				{Host: "foo.example.com", Path: "/", Service: "foo-svc", Port: networkingv1.ServiceBackendPort{Number: 80}},
 				{Host: "bar.example.com", Path: "/api", Service: "bar-svc", Port: networkingv1.ServiceBackendPort{Number: 8080}},
@@ -136,7 +135,7 @@ func TestInspectIngressSnap_OmitsHostsRestatesTLSAndBackends(t *testing.T) {
 	})
 	t.Run("no TLS surfaces (none)", func(t *testing.T) {
 		ing := k8s.IngressInfo{Name: "web", Hosts: "foo.example.com", Class: "nginx"}
-		det := &inspectorDetail{ingress: &k8s.IngressDetail{Rules: 1}}
+		det := &inspectorDetail{ingress: &k8s.IngressDetail{}}
 		snap := inspectIngressSnap(ing, det)
 		tls, ok := rowByLabel(snap, "tls")
 		require.True(t, ok)
@@ -144,7 +143,7 @@ func TestInspectIngressSnap_OmitsHostsRestatesTLSAndBackends(t *testing.T) {
 	})
 	t.Run("with TLS hosts", func(t *testing.T) {
 		ing := k8s.IngressInfo{Name: "web", Hosts: "foo.example.com", Class: "nginx"}
-		det := &inspectorDetail{ingress: &k8s.IngressDetail{Rules: 1, TLSHosts: []string{"foo.example.com"}}}
+		det := &inspectorDetail{ingress: &k8s.IngressDetail{TLSHosts: []string{"foo.example.com"}}}
 		snap := inspectIngressSnap(ing, det)
 		tlsHosts, ok := rowByLabel(snap, "tls hosts")
 		require.True(t, ok)
@@ -230,7 +229,7 @@ func TestInspectPVSnap_OmitsRestatedRows(t *testing.T) {
 	t.Run("bound CSI volume", func(t *testing.T) {
 		p := k8s.PVInfo{
 			Name: "pv-001", Capacity: new(resource.MustParse("10Gi")), Status: "Bound",
-			Claim: "shop/data-0", StorageClass: "fast",
+			Claim:       "shop/data-0",
 			AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce}, Reclaim: "Retain",
 		}
 		det := &inspectorDetail{pv: &k8s.PVDetail{

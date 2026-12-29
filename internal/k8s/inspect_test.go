@@ -129,7 +129,7 @@ func TestInspectApp_DeploymentImagesAndConditions(t *testing.T) {
 	assert.Len(t, d.Conditions, 2)
 }
 
-func TestInspectIngress_TLSAndRules(t *testing.T) {
+func TestInspectIngress_TLSHosts(t *testing.T) {
 	cs := fake.NewSimpleClientset(&networkingv1.Ingress{
 		ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "ns"},
 		Spec: networkingv1.IngressSpec{
@@ -139,7 +139,6 @@ func TestInspectIngress_TLSAndRules(t *testing.T) {
 	})
 	d, err := InspectIngress(context.Background(), cs, "ns", "web")
 	require.NoError(t, err)
-	assert.Equal(t, 2, d.Rules)
 	assert.ElementsMatch(t, []string{"a.example.com", "b.example.com"}, d.TLSHosts)
 }
 

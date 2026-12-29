@@ -71,5 +71,5 @@ func TestEvents_Reset_ClearsLoadState(t *testing.T) {
 	s.Reset("Pod", "newpod", "ns")
 	assert.Empty(t, s.YankPayload(), "Reset must clear previous items so the new resource starts dry")
 	assert.True(t, s.loading, "Reset must arm the loading state for the upcoming fetch")
-	assert.Equal(t, "events · pod · newpod", s.Title())
+	assert.Equal(t, "newpod", s.name)
 }

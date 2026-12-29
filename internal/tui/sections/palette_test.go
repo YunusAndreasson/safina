@@ -303,30 +303,19 @@ func TestPalette_CursorClampsToBounds(t *testing.T) {
 	assert.Equal(t, len(p.matches)-1, p.cursor)
 }
 
-func TestPalette_VerbHitIsConsumedOnce(t *testing.T) {
-	// SetVerbHit + VerbHit is a one-shot — consuming a verb must clear it
-	// so the next tick doesn't re-fire the same action. Caller relies on
-	// "" meaning "no verb pressed".
-	p := NewPalette()
-	p.Open(sampleEntries())
-	assert.Empty(t, p.VerbHit())
-	p.SetVerbHit("l")
-	assert.Equal(t, "l", p.VerbHit())
-	assert.Empty(t, p.VerbHit(), "second read must return empty — verb already consumed")
-}
-
 func TestPalette_OpenResetsState(t *testing.T) {
-	// User closes and re-opens the palette: query, cursor, and pending
-	// verb must all reset so the new session starts clean.
+	// User closes and re-opens the palette: query, cursor and the actions
+	// row must all reset so the new session starts clean.
 	p := NewPalette()
 	p.Open(sampleEntries())
 	p.SetQuery("checkout")
 	p.CursorDown()
-	p.SetVerbHit("l")
+	p.ToggleActions()
+	require.True(t, p.ActionsActive())
 	p.Open(sampleEntries()) // re-open
 	assert.Empty(t, p.Query())
 	assert.Equal(t, 0, p.cursor)
-	assert.Empty(t, p.VerbHit())
+	assert.False(t, p.ActionsActive())
 }
 
 func TestPalette_EmptyQueryKeepsAllLoadedResources(t *testing.T) {

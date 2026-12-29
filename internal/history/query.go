@@ -278,7 +278,6 @@ func (s *Store) Prune() error {
 			return e
 		}
 	}
-	s.lastPrune = time.Now()
 	return nil
 }
 

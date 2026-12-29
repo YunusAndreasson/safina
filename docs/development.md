@@ -46,7 +46,8 @@ installed first with `cd site && pnpm install --frozen-lockfile`.
 
 - `make verify`: validates the lint configuration, checks module tidiness and
   checksums, checks formatting, runs static analysis and race tests, then builds
-  both Go commands. `make test` is the faster unit-test loop.
+  both Go commands. On Linux it also fails on functions that no program reaches
+  (`make deadcode`). `make test` is the faster unit-test loop.
 - `make site-verify` (or `cd site && pnpm verify`): runs ESLint with zero warnings
   allowed, Astro's strictest TypeScript checks, and the production build.
 - `make fmt`: applies Go formatting. Lint tools and the website package manager

@@ -152,7 +152,6 @@ func loadChildren(ctx context.Context, client *k8s.Client, path []NodeRef, cfgUs
 		pods, err := client.ListPodsForApp(ctx, k8s.AppRef{
 			Kind:      focus.SubKind,
 			Namespace: focus.Namespace,
-			Name:      focus.Name,
 			UID:       focus.UID,
 		})
 		if err != nil {

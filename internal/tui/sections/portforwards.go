@@ -65,36 +65,11 @@ func (f *Forwards) MoveCursor(delta int) {
 	f.cur = (f.cur + delta + len(f.rows)) % len(f.rows)
 }
 
-// Empty reports whether there are zero active forwards. The root uses this
-// to render an alternate "no forwards" message rather than an empty box.
-func (f *Forwards) Empty() bool { return len(f.rows) == 0 }
-
-// Body keeps the selected forward in view when the page height is known.
-func (f *Forwards) Body(w int, height ...int) string {
-	if len(f.rows) == 0 && len(height) > 0 {
-		return components.IllustratedEmpty(f.theme, w, height[0], components.AnchorArt, "no active forwards", components.RenderModalKeysRow(f.theme, []components.KeyDesc{{Key: "f", Desc: "start on a Pod or Service"}}))
-	}
-	if len(height) > 0 {
-		return f.view(w, height[0])
-	}
-	return f.View(w)
-}
-
-// PaneTitle returns the workspace tab title.
-func (f *Forwards) PaneTitle() string { return "port forwards" }
-
-// View renders the modal contents. Caller wraps in the standard modal
-// frame and modalBackdrop — same as renderConfirmModal.
-func (f *Forwards) View(w int) string {
-	return f.view(w, 0)
-}
-
-func (f *Forwards) view(w, height int) string {
+// Body renders the page and keeps the selected forward in view.
+func (f *Forwards) Body(w, height int) string {
 	t := f.theme
 	if len(f.rows) == 0 {
-		body := lipgloss.NewStyle().Foreground(t.P.FGFade).Render("  (no active forwards)")
-		hint := components.RenderModalKeysRow(t, []components.KeyDesc{{Key: "f", Desc: "start on a pod or service"}})
-		return textw.JoinVertical(lipgloss.Left, body, "", hint)
+		return components.IllustratedEmpty(t, w, height, components.AnchorArt, "no active forwards", components.RenderModalKeysRow(t, []components.KeyDesc{{Key: "f", Desc: "start on a Pod or Service"}}))
 	}
 
 	header := lipgloss.NewStyle().Foreground(t.P.Dim).Render(
@@ -188,7 +163,6 @@ type PortForwardStartedMsg struct {
 
 // PortForwardStoppedMsg fires after Stop. The list modal refreshes on this.
 type PortForwardStoppedMsg struct {
-	ID  string
 	Err error
 }
 
@@ -235,7 +209,7 @@ func StopPortForward(mgr *k8s.Manager, id string) tea.Cmd {
 		op := mgr.History.Begin(target, "port_forward_stop", map[string]string{"forward": id})
 		err := mgr.Forwards.Stop(id)
 		op.Finish(err, "disconnected")
-		return PortForwardStoppedMsg{ID: id, Err: err}
+		return PortForwardStoppedMsg{Err: err}
 	}
 }
 

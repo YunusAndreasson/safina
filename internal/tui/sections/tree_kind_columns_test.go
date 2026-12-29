@@ -140,7 +140,7 @@ func TestTree_PVRows_ShowClaimAccessReclaim(t *testing.T) {
 	f.tr.children = &Children{
 		Kind: k8s.KindPV,
 		PVs: []k8s.PVInfo{
-			{Name: "pv-001", Capacity: new(resource.MustParse("10Gi")), Status: "Bound", Claim: "shop/data-0", StorageClass: "fast", AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce}, Reclaim: "Retain", Age: "5d"},
+			{Name: "pv-001", Capacity: new(resource.MustParse("10Gi")), Status: "Bound", Claim: "shop/data-0", AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce}, Reclaim: "Retain", Age: "5d"},
 		},
 	}
 
@@ -170,7 +170,7 @@ func TestTree_PVRows_DropPriorityUnderNarrowWidth(t *testing.T) {
 		f.tr.children = &Children{
 			Kind: k8s.KindPV,
 			PVs: []k8s.PVInfo{
-				{Name: "pv-001", Capacity: new(resource.MustParse("10Gi")), Status: "Bound", Claim: "shop/data-0", StorageClass: "fast", AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce}, Reclaim: "Retain", Age: "5d"},
+				{Name: "pv-001", Capacity: new(resource.MustParse("10Gi")), Status: "Bound", Claim: "shop/data-0", AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce}, Reclaim: "Retain", Age: "5d"},
 			},
 		}
 		tr := f.tr

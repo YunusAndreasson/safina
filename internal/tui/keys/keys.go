@@ -2,8 +2,7 @@ package keys
 
 import "charm.land/bubbles/v2/key"
 
-// Map is the global keymap. It also implements bubbles/help.KeyMap so it can be
-// passed straight to help.View / help.ShortHelpView.
+// Map is the global keymap.
 type Map struct {
 	Up      key.Binding
 	Down    key.Binding
@@ -145,22 +144,6 @@ func Default() Map {
 		// for the cluster switcher since Ctrl+P opens the resource
 		// palette — distinct concept, distinct chord.
 		ClusterSwitch: key.NewBinding(key.WithKeys("ctrl+k"), key.WithHelp("ctrl+k", "switch cluster")),
-	}
-}
-
-func (k Map) ShortHelp() []key.Binding {
-	return []key.Binding{k.Up, k.Down, k.Enter, k.Back, k.Search, k.Filter, k.FirstFail, k.Ask, k.Yank, k.Logs, k.Configure, k.Help, k.Quit}
-}
-
-func (k Map) FullHelp() [][]key.Binding {
-	return [][]key.Binding{
-		{k.Up, k.Down, k.Enter, k.Back},
-		// Row 2: reads (lowercase).
-		{k.Describe, k.Yaml, k.Metrics, k.Logs, k.Shell, k.Reveal, k.PortForward, k.FirstFail, k.Filter},
-		// Row 3: mutators (uppercase / ctrl-chord).
-		{k.Scale, k.Rollback, k.Restart, k.Edit, k.Cordon, k.Drain, k.Delete},
-		// Row 4: chrome / global affordances.
-		{k.Refresh, k.Ask, k.Yank, k.Forwards, k.Configure, k.Help, k.Quit},
 	}
 }
 

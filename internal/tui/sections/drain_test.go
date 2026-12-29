@@ -29,8 +29,6 @@ func TestDrain_ResetCarriesNodeAndCancel(t *testing.T) {
 	cancel := func() { called = true }
 	d.Reset("node-1", cancel)
 	assert.Equal(t, "node-1", d.node)
-	assert.True(t, d.started)
-	assert.False(t, d.finished)
 	d.Cancel()
 	assert.True(t, called, "Cancel must invoke the saved cancel func")
 }
@@ -52,7 +50,6 @@ func TestDrain_ApplyReturnsTrueOnDone(t *testing.T) {
 	assert.False(t, d.Apply(k8s.DrainEvent{Phase: "cordoning"}))
 	assert.False(t, d.Apply(k8s.DrainEvent{Phase: "evicting", PodsRemaining: 3}))
 	assert.True(t, d.Apply(k8s.DrainEvent{Phase: "done", Done: true}))
-	assert.True(t, d.finished)
 }
 
 func TestDrain_ApplyRecordsLatestEvent(t *testing.T) {
@@ -79,7 +76,7 @@ func TestDrain_ResetClearsPreviousProgress(t *testing.T) {
 	assert.Equal(t, "node-B", d.node)
 	assert.Equal(t, 0, d.latest.PodsRemaining, "Reset must clear stale progress")
 	assert.Empty(t, d.latest.Msg)
-	assert.False(t, d.finished, "Reset must arm a fresh modal")
+	assert.False(t, d.latest.Done, "Reset must arm a fresh modal")
 }
 
 func TestDrain_PaneTitleIncludesNode(t *testing.T) {

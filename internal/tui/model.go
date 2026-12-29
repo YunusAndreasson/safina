@@ -325,22 +325,10 @@ type Model struct {
 	// rendering isn't a bug.
 	lightBgWarned bool
 
-	// tabStripOriginX / tabStripOriginY / tabHitboxes are stashed by the
-	// View pass so the MouseClickMsg handler can map a click column on the
-	// workspace tab strip back to the WorkspaceTab the user wants to
-	// activate. Mirrors chat.SetScreenOrigin: rendering knows the geometry
-	// the click handler needs to consume.
-	tabStripOriginX int
-	tabStripOriginY int
-	tabHitboxes     []sections.TabHitbox
-
 	// bodyOriginX / bodyOriginY are where the open tab's body starts on
 	// screen, stamped each frame for the mouse router (Connected rows).
 	bodyOriginX, bodyOriginY int
-	// frameTopInset is the frame's top edge when it is not the page's own
-	// tab rule: one row the page starts below.
-	frameTopInset int
-	pageHeader    pageHeaderCache
+	pageHeader               pageHeaderCache
 
 	// pageTab is the tab a resource page shows; entryTab is the one it was
 	// opened on, which Esc returns to before it leaves the page. pageMemo
@@ -432,7 +420,7 @@ func NewModel(mgr *k8s.Manager, cfg *config.AppConfig) Model {
 		logs:               sections.NewLogs(c),
 		events:             sections.NewEvents(c),
 		describe:           sections.NewDescribe(c),
-		shell:              sections.NewShell(c),
+		shell:              sections.NewShell(),
 		palette:            sections.NewPalette(),
 		browser:            sections.NewBrowser(),
 		forwards:           sections.NewForwards(c),

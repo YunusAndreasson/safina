@@ -17,7 +17,7 @@ func TestForwardColumnsBoundWideNamesAndLongKinds(t *testing.T) {
 		require.Equal(t, 72, ansi.StringWidth(strings.SplitN(row, "UPTIME", 2)[0]))
 	}
 	f := Forwards{theme: theme.Default(), rows: []k8s.PortForwardSnapshot{{ContextName: "cluster", Namespace: "shop", TargetKind: "Pod", TargetName: "api", LocalPort: 8080, RemotePort: 80}}}
-	rows := strings.Split(ansi.Strip(f.View(100)), "\n")
+	rows := strings.Split(ansi.Strip(f.Body(100, 24)), "\n")
 	require.Equal(t, ansi.StringWidth(strings.SplitN(rows[0], "context/namespace", 2)[0]), ansi.StringWidth(strings.SplitN(rows[1], "cluster/shop", 2)[0]))
 }
 

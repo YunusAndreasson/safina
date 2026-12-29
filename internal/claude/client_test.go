@@ -100,7 +100,7 @@ func TestService_ResetSessionCancelsActiveTurn(t *testing.T) {
 	s := &Service{cancel: cancel, sessionID: "old", turnID: 7}
 	s.ResetSession()
 	require.ErrorIs(t, ctx.Err(), context.Canceled)
-	require.Empty(t, s.SessionID())
+	require.Empty(t, s.sessionID)
 	require.Equal(t, uint64(8), s.turnID)
 }
 
@@ -346,9 +346,9 @@ func TestService_ResetSessionDropsResumeID(t *testing.T) {
 	s.sessionID = "abc-123"
 	s.mu.Unlock()
 
-	assert.Equal(t, "abc-123", s.SessionID())
+	assert.Equal(t, "abc-123", s.sessionID)
 	s.ResetSession()
-	assert.Empty(t, s.SessionID(),
+	assert.Empty(t, s.sessionID,
 		"ResetSession must clear so the next turn doesn't resume the old conversation")
 }
 

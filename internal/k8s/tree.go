@@ -182,7 +182,6 @@ type HPABadge struct {
 	Max         int32
 	Current     int32
 	PinnedAtMax bool
-	Name        string // for Rollout-history navigation
 }
 
 // PodInfo: extended to carry UID and a single owner UID for tree drill.
@@ -233,8 +232,7 @@ type NodeInfo struct {
 	UID         types.UID
 	Status      string // "Ready" | "NotReady" | "SchedulingDisabled"
 	Roles       string // comma-joined
-	Age         string
-	CPUUsed     int64 // millicores
+	CPUUsed     int64  // millicores
 	CPUAlloc    int64
 	MemUsed     int64 // bytes
 	MemAlloc    int64
@@ -325,14 +323,13 @@ type PVCInfo struct {
 
 // PVInfo is a row for a single PersistentVolume (cluster-scoped).
 type PVInfo struct {
-	Name         string
-	Capacity     *resource.Quantity
-	Status       corev1.PersistentVolumePhase
-	Claim        string // "namespace/name" if bound
-	StorageClass string
-	AccessModes  []corev1.PersistentVolumeAccessMode
-	Reclaim      corev1.PersistentVolumeReclaimPolicy
-	Age          string
+	Name        string
+	Capacity    *resource.Quantity
+	Status      corev1.PersistentVolumePhase
+	Claim       string // "namespace/name" if bound
+	AccessModes []corev1.PersistentVolumeAccessMode
+	Reclaim     corev1.PersistentVolumeReclaimPolicy
+	Age         string
 }
 
 // ── Namespace classification ─────────────────────────────────────────
@@ -455,18 +452,10 @@ func classifyNamespacesWithAge(names []string, ageBy map[string]string, cfgUser,
 
 // ── Apps (workload-kind unification) ─────────────────────────────────
 
-// ListAppsInNamespaces lists every workload across the given namespaces and
-// returns one merged AppInfo slice with HPA badges enriched. Best-effort:
-// any individual list error is silently dropped (the surviving lists still
-// render). Returns rows sorted by Health (worst first), then by name.
-func ListAppsInNamespaces(ctx context.Context, cs kubernetes.Interface, namespaces []string) ([]AppInfo, error) {
-	return listApps(ctx, cs, namespaces, appSources{})
-}
-
 // appSources says, per kind, where workload rows come from: a synced cache,
 // or (nil) a direct List per namespace. Each kind decides on its own, so one
 // kind an account can't read or a server doesn't serve no longer sends every
-// other kind back to the network. gate, when set, is asked before each direct
+// other kind back to the network. gate is asked before each direct
 // List and told how it went.
 type appSources struct {
 	pods         corev1listers.PodLister
@@ -479,6 +468,8 @@ type appSources struct {
 	gate         *readGate
 }
 
+// listApps merges every workload kind into one slice. Best-effort: a list that
+// fails is dropped, and the surviving ones still render.
 func listApps(ctx context.Context, cs kubernetes.Interface, namespaces []string, src appSources) ([]AppInfo, error) {
 	if len(namespaces) == 0 {
 		return nil, nil
@@ -780,7 +771,7 @@ func gatherApps[T any](wg *sync.WaitGroup, gate *readGate, kind, ns string,
 // readGate remembers the kinds an account may not list in a namespace (403)
 // and those the server doesn't serve (404), so the 5s tick stops asking for
 // them. It asks again after unavailableFor, in case RBAC or the server
-// changed. A nil gate remembers nothing.
+// changed.
 type readGate struct {
 	until sync.Map // "Kind/namespace" → time.Time
 }
@@ -788,9 +779,6 @@ type readGate struct {
 const unavailableFor = 5 * time.Minute
 
 func (g *readGate) skip(kind, ns string) bool {
-	if g == nil {
-		return false
-	}
 	v, ok := g.until.Load(kind + "/" + ns)
 	if !ok {
 		return false
@@ -800,17 +788,13 @@ func (g *readGate) skip(kind, ns string) bool {
 }
 
 func (g *readGate) record(kind, ns string, err error) {
-	if g == nil {
-		return
-	}
 	if apierrors.IsForbidden(err) || apierrors.IsNotFound(err) {
 		g.until.Store(kind+"/"+ns, time.Now().Add(unavailableFor))
 	}
 }
 
-// finishApps is the shared tail of ListAppsInNamespaces: HPA badge
-// enrichment followed by the identity sort. Shared between the direct-API
-// path and the cache-aware Client method.
+// finishApps is the tail of listApps: HPA badge enrichment followed by the
+// identity sort.
 func finishApps(out []AppInfo, hpaIdx map[string]*HPABadge, metricsErr ...error) []AppInfo {
 	for i := range out {
 		out[i].Metrics = withMetricError(out[i].Metrics, metricsErr)
@@ -1036,30 +1020,6 @@ func classifyWorkloadHealth(ready, desired int32, unavailable bool) Health {
 	}
 }
 
-func aggregateForSelector(namespace string, sel *metav1.LabelSelector, pods []corev1.Pod, metrics map[types.NamespacedName]ResourceUsage) (cpu, mem int64) {
-	if sel == nil || metrics == nil {
-		return 0, 0
-	}
-	selector, err := metav1.LabelSelectorAsSelector(sel)
-	if err != nil {
-		return 0, 0
-	}
-	for i := range pods {
-		p := &pods[i]
-		if p.Namespace != namespace {
-			continue
-		}
-		if !selector.Matches(labels.Set(p.Labels)) {
-			continue
-		}
-		if u, ok := metrics[types.NamespacedName{Namespace: p.Namespace, Name: p.Name}]; ok {
-			cpu += u.CPU
-			mem += u.Memory
-		}
-	}
-	return cpu, mem
-}
-
 func labelsMatch(podLabels, selector map[string]string) bool {
 	if len(selector) == 0 {
 		return false
@@ -1106,7 +1066,6 @@ func hpaV2ToBadge(h autoscalingv2.HorizontalPodAutoscaler) *HPABadge {
 		Max:         h.Spec.MaxReplicas,
 		Current:     h.Status.CurrentReplicas,
 		PinnedAtMax: h.Status.CurrentReplicas == h.Spec.MaxReplicas && h.Spec.MaxReplicas > 0,
-		Name:        h.Name,
 	}
 }
 
@@ -1120,7 +1079,6 @@ func hpaV1ToBadge(h autoscalingv1.HorizontalPodAutoscaler) *HPABadge {
 		Max:         h.Spec.MaxReplicas,
 		Current:     h.Status.CurrentReplicas,
 		PinnedAtMax: h.Status.CurrentReplicas == h.Spec.MaxReplicas && h.Spec.MaxReplicas > 0,
-		Name:        h.Name,
 	}
 }
 
@@ -1150,7 +1108,6 @@ func ListPodsForApp(ctx context.Context, cs kubernetes.Interface, app AppRef) ([
 type AppRef struct {
 	Kind      string
 	Namespace string
-	Name      string
 	UID       types.UID
 }
 
@@ -1429,7 +1386,6 @@ func nodeToInfo(n corev1.Node, metrics map[string]ResourceUsage, pods []*corev1.
 		Name:  n.Name,
 		UID:   n.UID,
 		Pool:  detectNodePool(n),
-		Age:   HumanAge(n.CreationTimestamp.Time),
 		Roles: nodeRoles(n),
 	}
 

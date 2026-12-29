@@ -40,7 +40,7 @@ func (m *Model) openCurrentLogs(ref sections.NodeRef) tea.Cmd {
 	m.stopLogStream()
 	m.logTarget = logTarget{}
 	m.state = stateLogView
-	m.logs.Reset(ref.Name, ref.Namespace)
+	m.logs.Reset(ref.Namespace)
 	m.logs.SetSize(m.ctx.Width, m.ctx.Height)
 	return m.loadLogTargets(ref, true)
 }
@@ -66,7 +66,7 @@ func (m *Model) loadLogTargets(ref sections.NodeRef, automatic bool) tea.Cmd {
 		pods := []k8s.PodInfo{{Name: ref.Name, Namespace: ref.Namespace}}
 		if ref.Kind == k8s.KindApp {
 			var err error
-			pods, err = client.ListPodsForApp(loadCtx, k8s.AppRef{Kind: ref.SubKind, Name: ref.Name, Namespace: ref.Namespace, UID: ref.UID})
+			pods, err = client.ListPodsForApp(loadCtx, k8s.AppRef{Kind: ref.SubKind, Namespace: ref.Namespace, UID: ref.UID})
 			if err != nil {
 				result.err = err
 				return result
@@ -141,7 +141,7 @@ func (m *Model) startTargetLogs(target logTarget, previous bool) tea.Cmd {
 	request := m.logRequest
 	m.logTarget = target
 	m.state = stateLogView
-	m.logs.Reset(target.pod, target.namespace)
+	m.logs.Reset(target.namespace)
 	m.logs.SetTarget(target.container, previous)
 	m.logs.SetSize(m.ctx.Width, m.ctx.Height)
 	ctx, cancel := context.WithCancel(m.ctx.Background)
@@ -195,7 +195,7 @@ func (m *Model) startTargetLogs(target logTarget, previous bool) tea.Cmd {
 				}
 			}
 		}()
-		return sections.LogStreamStartedMsg{Pod: target.pod, Ch: ch, Request: request}
+		return sections.LogStreamStartedMsg{Ch: ch, Request: request}
 	}
 }
 

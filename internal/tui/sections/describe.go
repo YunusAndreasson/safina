@@ -124,21 +124,13 @@ func (s *Describe) SetYAML(yaml string, err error) {
 	s.refreshContent()
 }
 
-func (s *Describe) Title() string {
-	verb := "YAML"
-	if s.revealed {
-		verb = "decoded"
-	}
-	return fmt.Sprintf("%s · %s · %s", verb, strings.ToLower(s.kind), s.name)
-}
-
 func (s *Describe) SetSize(termW, termH int) {
 	s.modalW, s.modalH = components.ModalFitSize(termW, termH)
 	s.recomputeViewportSize()
 }
 
 // SetPaneSize sizes the section for inline rendering inside the workspace
-// body area (innerW × innerH). modalW/H are back-computed so ModalChrome
+// body area (innerW × innerH). modalW/H are back-computed so the chrome
 // math resolves the viewport to (innerW, innerH-2). See logs.SetPaneSize.
 func (s *Describe) SetPaneSize(innerW, innerH int) {
 	if innerW < 14 {
@@ -318,7 +310,7 @@ func (s *Describe) viewportBlock(c *tuictx.Ctx) string {
 	return components.CenteredViewportBlock(c.Theme, c.SpinnerView, s.vp, st)
 }
 
-// Indicators is the YAML's state for the right end of the tab rule.
+// Indicators is the YAML's state for the right end of the modal's top edge.
 func (s *Describe) Indicators() []components.Indicator {
 	indicators := make([]components.Indicator, 0, 2)
 	if s.filter.Value() != "" {

@@ -11,7 +11,6 @@ import (
 
 	"github.com/YunusAndreasson/safina/internal/history"
 	"github.com/YunusAndreasson/safina/internal/k8s"
-	"github.com/YunusAndreasson/safina/internal/tui/components"
 	"github.com/YunusAndreasson/safina/internal/tui/textw"
 	"github.com/YunusAndreasson/safina/internal/tui/theme"
 	"github.com/YunusAndreasson/safina/internal/tui/tuictx"
@@ -23,12 +22,10 @@ import (
 // goroutine — the model launches a tea.Cmd that pumps DrainEvent values
 // through DrainProgressMsg.
 type Drain struct {
-	node     string
-	latest   k8s.DrainEvent
-	started  bool
-	finished bool
-	cancel   context.CancelFunc
-	theme    *theme.Theme
+	node   string
+	latest k8s.DrainEvent
+	cancel context.CancelFunc
+	theme  *theme.Theme
 }
 
 // NewDrain builds the section.
@@ -42,8 +39,6 @@ func NewDrain(c *tuictx.Ctx) Drain {
 func (d *Drain) Reset(node string, cancel context.CancelFunc) {
 	d.node = node
 	d.latest = k8s.DrainEvent{}
-	d.started = true
-	d.finished = false
 	d.cancel = cancel
 }
 
@@ -59,24 +54,15 @@ func (d *Drain) Cancel() {
 // event (Done=true), which the root reads to flip back to stateMain.
 func (d *Drain) Apply(e k8s.DrainEvent) bool {
 	d.latest = e
-	if e.Done {
-		d.finished = true
-	}
 	return e.Done
 }
-
-// Body returns the inline unframed content for the workspace tab.
-func (d *Drain) Body(w int) string { return d.render(true) }
 
 // PaneTitle returns the workspace tab title.
 func (d *Drain) PaneTitle() string { return "drain · " + d.node }
 
-// View renders the modal contents. Caller wraps in the modal frame.
-func (d *Drain) View(w int) string { return d.render(false) }
-
-func (d *Drain) render(inline bool) string {
+// Body returns the inline unframed content for the workspace tab.
+func (d *Drain) Body(w int) string {
 	t := d.theme
-	title := lipgloss.NewStyle().Foreground(t.P.Yellow).Bold(true).Render("drain " + d.node)
 
 	phase := d.latest.Phase
 	if phase == "" {
@@ -119,22 +105,14 @@ func (d *Drain) render(inline bool) string {
 		elapsed = lipgloss.NewStyle().Foreground(t.P.Dim).Render(fmt.Sprintf("elapsed %ds", int(time.Since(d.latest.StartTimestamp).Seconds())))
 	}
 
-	footer := components.RenderModalKeysRow(t, []components.KeyDesc{{Key: "esc", Desc: "leave running"}, {Key: "ctrl+c", Desc: "cancel (node stays cordoned)", Write: true}})
-	if inline {
-		footer = t.Hint.Render("Cancellation leaves the node cordoned.")
-	}
-
 	parts := []string{phaseLine, statsLine}
-	if !inline {
-		parts = append([]string{title, ""}, parts...)
-	}
 	if remain != "" {
 		parts = append(parts, "", remain)
 	}
 	if elapsed != "" {
 		parts = append(parts, "", elapsed)
 	}
-	parts = append(parts, "", footer)
+	parts = append(parts, "", t.Hint.Render("Cancellation leaves the node cordoned."))
 	return textw.JoinVertical(lipgloss.Left, parts...)
 }
 

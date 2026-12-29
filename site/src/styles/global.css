@@ -38,12 +38,9 @@
 
     /* Tokyo Night, the app's own palette (internal/tui/theme/palette.go) */
     --tn-bg: #1a1b26;
-    --tn-bg2: #24283b;
     --tn-fg: #c0caf5;
-    --tn-dim: #565f89;
     --tn-blue: #7aa2f7;
     --tn-cyan: #7dcfff;
-    --tn-green: #9ece6a;
     --tn-red: #f7768e;
     --tn-edge: rgb(from var(--tn-fg) r g b / 16%);
     --tn-glow: rgb(from var(--tn-blue) r g b / 32%);

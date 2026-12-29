@@ -47,22 +47,18 @@ type PodDetail struct {
 	// Unschedulable, etc.) by reading the most recent PodScheduled or
 	// ContainersReady condition. Empty when the pod is already running.
 	SchedulingReason string
-	// Reason is the pod-level reason (Evicted, NodeLost, …). Distinct
-	// from the container-level reasons the row's status text shows.
-	Reason string
 }
 
 // ContainerSnap is one container's headline detail — image string, ready
-// flag, last termination reason. The inspector renders one row per
+// flag, current state. The inspector renders one row per
 // container so an operator can see at a glance which one is
 // CrashLoopBackOff.
 type ContainerSnap struct {
-	Name       string
-	Image      string
-	Ready      bool
-	State      string // "Running" | "Waiting:Reason" | "Terminated:Reason"
-	Restarts   int32
-	LastReason string
+	Name     string
+	Image    string
+	Ready    bool
+	State    string // "Running" | "Waiting:Reason" | "Terminated:Reason"
+	Restarts int32
 }
 
 // AppDetail is the deep-fetch view of an "App" — covers Deployment,
@@ -94,7 +90,6 @@ type AppDetail struct {
 	Schedule     string
 	Suspended    bool
 	LastSchedule string // HumanAge of the last successful schedule
-	NextSchedule string // HumanAge until next scheduled run (if computable)
 
 	// Job
 	JobActive    int32
@@ -129,11 +124,10 @@ type ServiceDetail struct {
 	LoadBalancerIngress   []string
 }
 
-// IngressDetail is the deep-fetch view of an Ingress — TLS host count
-// and rule count, the answer to "is this HTTPS terminated here?".
+// IngressDetail is the deep-fetch view of an Ingress — TLS hosts, addresses
+// and backends. TLS answers "is this HTTPS terminated here?".
 type IngressDetail struct {
 	TLSHosts  []string
-	Rules     int
 	IngressIP []string // status.loadBalancer.ingress entries
 	// Backends flattens spec.rules into "where does host[/path] route?" rows
 	// — the field that actually tells an operator whether a request will
@@ -190,7 +184,6 @@ func podDetail(p *corev1.Pod) PodDetail {
 		PodIP:  p.Status.PodIP,
 		HostIP: p.Status.HostIP,
 		QoS:    p.Status.QOSClass,
-		Reason: p.Status.Reason,
 	}
 	d.Containers = collectContainerSnaps(p)
 	if owner := primaryOwner(p.OwnerReferences); owner != nil {
@@ -406,7 +399,7 @@ func InspectIngress(ctx context.Context, cs kubernetes.Interface, namespace, nam
 	if err != nil {
 		return IngressDetail{}, classifyDetailErr(err, "ingress", name)
 	}
-	out := IngressDetail{Rules: len(ing.Spec.Rules)}
+	out := IngressDetail{}
 	for _, t := range ing.Spec.TLS {
 		out.TLSHosts = append(out.TLSHosts, t.Hosts...)
 	}
@@ -553,26 +546,23 @@ func collectContainerSnaps(p *corev1.Pod) []ContainerSnap {
 		if st, ok := statusByName[c.Name]; ok {
 			snap.Ready = st.Ready
 			snap.Restarts = st.RestartCount
-			snap.State, snap.LastReason = containerStateString(st)
+			snap.State = containerStateString(st)
 		}
 		out = append(out, snap)
 	}
 	return out
 }
 
-func containerStateString(s corev1.ContainerStatus) (state, lastReason string) {
+func containerStateString(s corev1.ContainerStatus) string {
 	switch {
 	case s.State.Running != nil:
-		state = "Running"
+		return "Running"
 	case s.State.Waiting != nil:
-		state = "Waiting:" + s.State.Waiting.Reason
+		return "Waiting:" + s.State.Waiting.Reason
 	case s.State.Terminated != nil:
-		state = "Terminated:" + s.State.Terminated.Reason
+		return "Terminated:" + s.State.Terminated.Reason
 	}
-	if s.LastTerminationState.Terminated != nil {
-		lastReason = s.LastTerminationState.Terminated.Reason
-	}
-	return state, lastReason
+	return ""
 }
 
 func primaryOwner(refs []metav1.OwnerReference) *metav1.OwnerReference {

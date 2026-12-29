@@ -47,7 +47,6 @@ type rawEvent struct {
 	// Stream events: {"type":"stream_event","event":{"type":"content_block_delta",
 	//                  "delta":{"type":"text_delta","text":"..."}}}
 	Event *struct {
-		Type  string `json:"type"`
 		Delta *struct {
 			Type string `json:"type"`
 			Text string `json:"text"`

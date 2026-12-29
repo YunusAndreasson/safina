@@ -27,7 +27,7 @@ func TestNavigationOverlaysEscapeRestoresExactView(t *testing.T) {
 				cancelled := false
 				if st == stateLogView {
 					m.logCancel = func() { cancelled = true }
-					m.logs.Reset("source", "shop")
+					m.logs.Reset("shop")
 				}
 				m.handleKey(opener)
 				require.Contains(t, []state{statePalette, stateClusters, stateBrowser}, m.state)

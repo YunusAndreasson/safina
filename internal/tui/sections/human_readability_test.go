@@ -58,9 +58,9 @@ func TestEventMessageReadableAtNarrowWidth(t *testing.T) {
 	s := NewEvents(newEventsCtx())
 	e := k8s.EventInfo{Age: "3m", Type: "Warning", Reason: "FailedScheduling", Count: 7, Message: "0/1 nodes are available: insufficient memory. Preemption is not helpful for scheduling."}
 	require.False(t, s.wrap)
-	require.Len(t, strings.Split(s.renderRow(e, 42), "\n"), 1)
+	require.Len(t, strings.Split(s.renderRowWithCountWidth(e, 42, 5), "\n"), 1)
 	s.wrap = true
-	row := ansi.Strip(s.renderRow(e, 42))
+	row := ansi.Strip(s.renderRowWithCountWidth(e, 42, 5))
 	require.Contains(t, row, "FailedScheduling")
 	require.Contains(t, row, "×7")
 	for _, line := range strings.Split(row, "\n") {
@@ -68,9 +68,9 @@ func TestEventMessageReadableAtNarrowWidth(t *testing.T) {
 	}
 	require.Contains(t, strings.Join(strings.Fields(row), " "), e.Message)
 	s.wrap = false
-	require.Len(t, strings.Split(s.renderRow(e, 42), "\n"), 1)
+	require.Len(t, strings.Split(s.renderRowWithCountWidth(e, 42, 5), "\n"), 1)
 	s.wrap = true
-	require.Contains(t, strings.Join(strings.Fields(ansi.Strip(s.renderRow(e, 42))), " "), e.Message)
+	require.Contains(t, strings.Join(strings.Fields(ansi.Strip(s.renderRowWithCountWidth(e, 42, 5))), " "), e.Message)
 }
 
 func TestNarrowWorkloadListPrioritizesReadinessAndNames(t *testing.T) {
@@ -114,12 +114,12 @@ func TestEventRowsAreCompactAndBounded(t *testing.T) {
 	s := NewEvents(newEventsCtx())
 	e := k8s.EventInfo{Age: "12m", Type: "Warning", Reason: "FailedScheduling", Count: 12, Message: "node unavailable\n\n  retry later 東京"}
 	for _, width := range []int{24, 42, 80, 120} {
-		row := ansi.Strip(s.renderRow(e, width))
+		row := ansi.Strip(s.renderRowWithCountWidth(e, width, 5))
 		require.NotContains(t, row, "\n")
 		require.LessOrEqual(t, ansi.StringWidth(row), width)
 	}
 	s.wrap = true
-	row := ansi.Strip(s.renderRow(e, 42))
+	row := ansi.Strip(s.renderRowWithCountWidth(e, 42, 5))
 	require.NotContains(t, row, "\n\n")
 	require.False(t, strings.HasSuffix(row, "\n"))
 	require.Contains(t, strings.Join(strings.Fields(row), " "), "node unavailable retry later 東京")

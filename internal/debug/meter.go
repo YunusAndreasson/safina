@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"sync"
 	"sync/atomic"
-	"time"
 )
 
 // CallRecord is one observed HTTP round-trip against the Kubernetes API.
@@ -19,10 +18,8 @@ type CallRecord struct {
 	Verb        string
 	Path        string
 	Status      int
-	Duration    time.Duration
 	Bytes       int64
 	ContentType string
-	Err         string
 }
 
 // Meter is a thread-safe collector for CallRecords. Zero value is ready.
@@ -92,14 +89,11 @@ func (t *MeteringTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	if t.Meter == nil || !t.Meter.Active() {
 		return t.Base.RoundTrip(req)
 	}
-	start := time.Now()
 	resp, err := t.Base.RoundTrip(req)
 	if err != nil {
 		t.Meter.record(CallRecord{
-			Verb:     req.Method,
-			Path:     req.URL.Path,
-			Duration: time.Since(start),
-			Err:      err.Error(),
+			Verb: req.Method,
+			Path: req.URL.Path,
 		})
 		return resp, err
 	}
@@ -107,7 +101,6 @@ func (t *MeteringTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		Verb:        req.Method,
 		Path:        req.URL.Path,
 		Status:      resp.StatusCode,
-		Duration:    time.Since(start),
 		ContentType: resp.Header.Get("Content-Type"),
 	}
 	if resp.ContentLength > 0 {
@@ -116,14 +109,11 @@ func (t *MeteringTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		return resp, nil
 	}
 	// Chunked / unknown length — count bytes as the caller reads them and
-	// finalize the record on Close. We attribute the full read duration to
-	// the request (start → close), which matches what the caller actually
-	// observes as latency.
+	// finalize the record on Close.
 	resp.Body = &countingBody{
 		inner: resp.Body,
 		meter: t.Meter,
 		rec:   rec,
-		start: start,
 	}
 	return resp, nil
 }
@@ -132,7 +122,6 @@ type countingBody struct {
 	inner io.ReadCloser
 	meter *Meter
 	rec   CallRecord
-	start time.Time
 	n     int64
 	done  bool
 }
@@ -148,7 +137,6 @@ func (c *countingBody) Close() error {
 	if !c.done {
 		c.done = true
 		c.rec.Bytes = c.n
-		c.rec.Duration = time.Since(c.start)
 		c.meter.record(c.rec)
 	}
 	return err

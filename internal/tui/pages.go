@@ -98,7 +98,7 @@ func defaultTabFor(kind string) sections.WorkspaceTab {
 	return sections.WSTabDetails
 }
 
-// pageTabs is the current resource page's tab strip.
+// pageTabs is the current resource page's tabs, in order.
 func (m *Model) pageTabs() []sections.WorkspaceTab {
 	return sections.AvailableTabs(pageAvailability(m.tree.Focus()))
 }

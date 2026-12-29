@@ -64,7 +64,7 @@ func TestLogJQStreamingKeepsRawLinesAndResets(t *testing.T) {
 	l.Append("\"error\"}\n")
 	require.Equal(t, []int{1}, l.filtered)
 	require.Equal(t, "2026-11-07T12:34:56Z {\"level\":\"error\"}", l.YankPayload())
-	l.Reset("pod", "ns")
+	l.Reset("ns")
 	require.Empty(t, l.jq.query)
 	require.NoError(t, l.jq.err)
 }

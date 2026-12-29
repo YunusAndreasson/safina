@@ -20,7 +20,7 @@ func TestConnected_EmptyByDefault(t *testing.T) {
 
 func TestConnected_ClearWipesSnapshotAndCache(t *testing.T) {
 	c := NewConnected()
-	c.snap = &connectedSnapshot{title: "stale"}
+	c.snap = &connectedSnapshot{subtitle: "stale"}
 	c.cache["x"] = &k8s.Connections{}
 	c.Clear()
 	assert.Nil(t, c.snap)

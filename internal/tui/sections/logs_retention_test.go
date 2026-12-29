@@ -49,7 +49,7 @@ func TestLogsRetentionBoundsOversizedRecords(t *testing.T) {
 func TestLogsResetReleasesStorage(t *testing.T) {
 	l := retentionLogs()
 	l.Append(strings.Repeat("old data\n", 1000))
-	l.Reset("next", "shop")
+	l.Reset("shop")
 	require.Nil(t, l.lines, "the previous stream's backing storage must be released")
 	require.Nil(t, l.filtered)
 	require.Empty(t, l.rendered)
@@ -91,7 +91,7 @@ func TestLogsRetentionPreservesUTF8AndPausedFiltering(t *testing.T) {
 	l.Append(strings.Repeat("界", maxLogLineBytes))
 	require.True(t, utf8.ValidString(l.lines[len(l.lines)-1]))
 	require.LessOrEqual(t, len(l.lines[len(l.lines)-1]), maxLogLineBytes)
-	l.Reset("next", "shop")
+	l.Reset("shop")
 	require.Zero(t, l.discardedLogBytes)
 	require.Zero(t, l.logBytes)
 }

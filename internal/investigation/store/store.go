@@ -75,12 +75,8 @@ type Store struct {
 	redact   func(string) string
 }
 
-func Open(dir string) (*Store, error) {
-	return OpenRedacted(dir, (*history.Store)(nil).Redact)
-}
-
-// OpenRedacted applies configured redaction after hashing requests for deduplication
-// and before persisting human text. The raw request is never journaled.
+// OpenRedacted applies configured redaction (nil: the default) after hashing requests for
+// deduplication and before persisting human text. The raw request is never journaled.
 func OpenRedacted(dir string, redact func(string) string) (*Store, error) {
 	if redact == nil {
 		redact = (*history.Store)(nil).Redact

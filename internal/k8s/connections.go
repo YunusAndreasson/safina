@@ -201,38 +201,6 @@ func ConnectionsForIngress(ctx context.Context, cs kubernetes.Interface, namespa
 	return out, nil
 }
 
-// ConnectionsForConfigMap returns the workloads in the same namespace that
-// reference this ConfigMap. Reverse-direction only.
-func ConnectionsForConfigMap(ctx context.Context, cs kubernetes.Interface, namespace, name string) (Connections, error) {
-	out := Connections{}
-	out.UsedBy = scanWorkloadsForRef(ctx, cs, namespace, refMatcherConfigMap(name))
-	sortRefs(out.UsedBy)
-	return out, nil
-}
-
-// ConnectionsForSecret returns the workloads referencing this Secret via
-// envFrom, env.valueFrom, volumes, or imagePullSecrets. Reverse-only.
-func ConnectionsForSecret(ctx context.Context, cs kubernetes.Interface, namespace, name string) (Connections, error) {
-	out := Connections{}
-	out.UsedBy = scanWorkloadsForRef(ctx, cs, namespace, refMatcherSecret(name))
-	sortRefs(out.UsedBy)
-	return out, nil
-}
-
-// ConnectionsForServiceAccount returns workloads with
-// `serviceAccountName: <name>` in the same namespace.
-func ConnectionsForServiceAccount(ctx context.Context, cs kubernetes.Interface, namespace, name string) (Connections, error) {
-	out := Connections{}
-	out.UsedBy = scanWorkloadsForRef(ctx, cs, namespace, func(p corev1.PodSpec) (string, bool) {
-		if p.ServiceAccountName == name {
-			return "serviceAccount", true
-		}
-		return "", false
-	})
-	sortRefs(out.UsedBy)
-	return out, nil
-}
-
 // ConnectionsForHPA returns the workload an HPA scales (forward) — there is
 // no useful reverse direction.
 func ConnectionsForHPA(ctx context.Context, cs kubernetes.Interface, namespace, name string) (Connections, error) {

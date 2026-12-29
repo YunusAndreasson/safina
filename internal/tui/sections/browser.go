@@ -26,7 +26,6 @@ type Browser struct {
 	Scope          string
 	Loading        bool
 	DiscoveryError string
-	open           bool
 	input          components.SearchInput
 	entries        []browserEntry // full corpus, captured at Open()
 	matches        []int          // indexes into entries, ranked
@@ -46,10 +45,6 @@ type browserEntry struct {
 // NewBrowser builds an empty browser. Open() seeds it.
 func NewBrowser() Browser { return Browser{} }
 
-// IsOpen reports whether the modal is currently displayed. The view
-// layer uses this to overlay the modal over the tree.
-func (b *Browser) IsOpen() bool { return b.open }
-
 // Open seeds the browser with the discovered kinds + the synthetic
 // Workloads entry. enabled marks the user's current selection so the
 // pinned rows are marked from the start.
@@ -57,12 +52,8 @@ func (b *Browser) Open(kinds []k8s.ResourceKind, enabled []config.ResourceRef) {
 	b.entries = buildBrowserEntries(kinds, enabled)
 	b.input.SetValue("")
 	b.cursor = 0
-	b.open = true
 	b.recomputeMatches()
 }
-
-// Close dismisses browsing. Pin changes have already been saved.
-func (b *Browser) Close() { b.open = false }
 
 // SetQuery replaces the query and reranks matches.
 func (b *Browser) SetQuery(q string) {
@@ -226,12 +217,6 @@ func (c browserCorpus) String(i int) string {
 	return c.entries[i].Display + " " + c.entries[i].Group
 }
 func (c browserCorpus) Len() int { return len(c.entries) }
-
-// View renders the browser as a centered modal. Same envelope as the
-// palette so the two modals feel like one family.
-func (b *Browser) View(c *tuictx.Ctx, termW, termH int) string {
-	return lipgloss.Place(termW, termH, lipgloss.Center, lipgloss.Center, b.Card(c, termW, termH), components.ModalBackdrop(c.Theme)...)
-}
 
 // Card renders only the dialog; the application owns its layered backdrop.
 func (b *Browser) Card(c *tuictx.Ctx, termW, termH int) string {

@@ -66,12 +66,12 @@ func TestWritef_MirrorsSafinaErrors(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("SAFINA_ERROR_FILE", filepath.Join(dir, "errors.log"))
 
-	Init()
+	log := Init()
 	t.Cleanup(Close)
 
 	Writef("k8s.list_partial", "kind=%s err=%s", "ConfigMap", "boom")
 
-	b, _ := os.ReadFile(Path())
+	b, _ := os.ReadFile(log) // #nosec G304 -- Reads a fixture log created in t.TempDir.
 	out := string(b)
 	if !strings.Contains(out, `msg=k8s.list_partial`) ||
 		!strings.Contains(out, `kind=ConfigMap err=boom`) ||

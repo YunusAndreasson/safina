@@ -67,7 +67,7 @@ func appNamed(apps []AppInfo, name, kind string) *AppInfo {
 }
 
 func TestOldServerShowsCronJobsAndHPAsDirect(t *testing.T) {
-	apps, err := ListAppsInNamespaces(context.Background(), oldServer(t), []string{"shop"})
+	apps, err := (&Client{Clientset: oldServer(t)}).ListAppsInNamespaces(context.Background(), []string{"shop"})
 	require.NoError(t, err)
 	require.NotNil(t, appNamed(apps, "nightly", AppKindCronJob), "batch/v1beta1 CronJobs must show")
 	api := appNamed(apps, "api", AppKindDeployment)

@@ -78,7 +78,7 @@ func TestTreeFilteredRowsPreserveRankingAndSelection(t *testing.T) {
 		pods := make([]k8s.PodInfo, count)
 		for i := range apps {
 			name, ns := names[i%len(names)], fmt.Sprintf("ns-%03d", i)
-			apps[i] = k8s.AppInfo{Name: name, Namespace: ns, Kind: kinds[i%len(kinds)], UID: types.UID(ns), CPU: int64(i), HPA: &k8s.HPABadge{Name: ns}}
+			apps[i] = k8s.AppInfo{Name: name, Namespace: ns, Kind: kinds[i%len(kinds)], UID: types.UID(ns), CPU: int64(i), HPA: &k8s.HPABadge{Max: int32(i)}}
 			pods[i] = k8s.PodInfo{Name: name, Namespace: ns, Status: statuses[i%len(statuses)], Restarts: int32(i % 15), CPU: int64(i)}
 		}
 		rng := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // Fixed seed makes the test permutation reproducible; no security use.

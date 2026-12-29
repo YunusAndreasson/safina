@@ -18,7 +18,6 @@ func TestResizeInvalidatesMouseTargetsUntilRepaint(t *testing.T) {
 	m.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 	require.Equal(t, path, m.tree.Path())
 	require.Nil(t, m.paletteTarget)
-	require.Empty(t, m.tabHitboxes)
 	require.Zero(t, m.connected.PanelHeight)
 }
 

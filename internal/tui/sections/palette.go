@@ -36,7 +36,6 @@ type Palette struct {
 	matches []PaletteEntry // ranked matches (or alphabetical when query empty)
 	indices [][]int        // matched character offsets per match — for highlight
 	cursor  int            // index into matches
-	verbHit string         // last-pressed verb letter (consumed by caller)
 	scope   string
 	actions bool // Tab explicitly enables action shortcuts
 }
@@ -46,9 +45,6 @@ type Palette struct {
 type PaletteVerb struct {
 	Letter string
 	Label  string
-	// EntryKind is what the chip dispatches to — set on creation in
-	// PaletteVerbsFor and consumed by the caller's verb dispatcher.
-	EntryKind string
 }
 
 // NewPalette builds an empty palette. Open() seeds it for use.
@@ -64,7 +60,6 @@ func (p *Palette) Open(entries []PaletteEntry) {
 	p.entries = entries
 	p.input.SetValue("")
 	p.cursor = 0
-	p.verbHit = ""
 	p.actions = false
 	p.recomputeMatches()
 }
@@ -131,19 +126,6 @@ func (p *Palette) Selected() (PaletteEntry, bool) {
 	return p.matches[p.cursor], true
 }
 
-// VerbHit consumes the most recent verb letter the user pressed (after
-// Tab). Returns "" when none. Caller dispatches the verb on the
-// currently-selected entry, then closes the palette.
-func (p *Palette) VerbHit() string {
-	v := p.verbHit
-	p.verbHit = ""
-	return v
-}
-
-// SetVerbHit records a verb letter the user pressed. Caller calls
-// VerbHit() to consume it on the next tick.
-func (p *Palette) SetVerbHit(letter string) { p.verbHit = letter }
-
 // recomputeMatches reranks the entries against the current query. With
 // an empty query we show the stable alphabetical index.
 func (p *Palette) recomputeMatches() {
@@ -167,13 +149,6 @@ type paletteCorpus struct{ entries []PaletteEntry }
 
 func (c paletteCorpus) String(i int) string { return c.entries[i].SearchString() }
 func (c paletteCorpus) Len() int            { return len(c.entries) }
-
-// View renders the palette as a centered modal. width and height come
-// from the host model and are clamped so the modal stays bounded on
-// huge terminals.
-func (p *Palette) View(c *tuictx.Ctx, termW, termH int) string {
-	return lipgloss.Place(termW, termH, lipgloss.Center, lipgloss.Center, p.Card(c, termW, termH), components.ModalBackdrop(c.Theme)...)
-}
 
 // Card renders only the dialog; the application owns its layered backdrop.
 func (p *Palette) Card(c *tuictx.Ctx, termW, termH int) string {

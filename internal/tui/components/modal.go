@@ -6,16 +6,10 @@ import (
 
 	"charm.land/bubbles/v2/viewport"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/YunusAndreasson/safina/internal/tui/textw"
 	"github.com/YunusAndreasson/safina/internal/tui/theme"
 )
-
-// ModalChrome is the number of vertical lines a section's modal reserves for
-// non-viewport content: top border + bottom border + status row + keys row.
-// Sections subtract this from the modal's outer height to size the viewport.
-const ModalChrome = 4
 
 // ModalFitSize clamps the requested terminal dimensions to the consistent
 // modal envelope used by every section. Identical math previously lived in
@@ -254,48 +248,8 @@ type Indicator struct {
 	Style *lipgloss.Style
 }
 
-// RenderModalStatusBar renders the modal's top status row: the filter widget
-// (or a "/ filter" hint) on the left, indicators joined by 2-space
-// gaps on the right, justified to the modal's inner width. Sections used to
-// hand-roll this with subtly different padding logic — the unified version
-// guarantees consistent alignment.
-func RenderModalStatusBar(t *theme.Theme, modalW int, filter Filter, indicators []Indicator) string {
-	inner := PanelContentWidth(modalW)
-
-	var left string
-	switch {
-	case filter.Active():
-		left = filter.View()
-	case filter.Value() != "":
-		left = t.FilterPrompt.Render("/") + t.FilterText.Render(filter.Value())
-	default:
-		left = t.Hint.Render("/ filter")
-	}
-
-	parts := make([]string, 0, len(indicators))
-	for _, ind := range indicators {
-		st := t.DimTxt
-		if ind.Style != nil {
-			st = *ind.Style
-		}
-		parts = append(parts, st.Render(ind.Text))
-	}
-	right := strings.Join(parts, "  ")
-	right = ansi.Truncate(right, max(0, inner-10), "…")
-	left = ansi.Truncate(left, max(1, inner-textw.Width(right)-1), "…")
-
-	pad := inner - textw.Width(left) - textw.Width(right)
-	if pad < 1 {
-		pad = 1
-	}
-	// Bare-text gap (no surrounding bg style) — Width(pad).Render("") on
-	// an empty style produces exactly the same characters as the literal
-	// space repeat, but reads as "padding cell" instead of "manual chars."
-	return left + lipgloss.NewStyle().Width(pad).Render("") + right
-}
-
-// RenderIndicators joins a tab's state indicators for the right end of the
-// page's tab rule, each in its own style (dim by default).
+// RenderIndicators joins a view's state indicators for the right end of the
+// modal's top edge, each in its own style (dim by default).
 func RenderIndicators(t *theme.Theme, indicators []Indicator) string {
 	parts := make([]string, 0, len(indicators))
 	for _, ind := range indicators {

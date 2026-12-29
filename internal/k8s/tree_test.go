@@ -870,9 +870,9 @@ func TestInt32PtrVal(t *testing.T) {
 	assert.Equal(t, int32(5), int32PtrVal(&v))
 }
 
-// ── aggregateForSelector ──────────────────────────────────────────────
+// ── aggregateMetrics ──────────────────────────────────────────────────
 
-func TestAggregateForSelector(t *testing.T) {
+func TestAggregateMetrics(t *testing.T) {
 	pods := []corev1.Pod{
 		{
 			ObjectMeta: metav1.ObjectMeta{
@@ -900,18 +900,18 @@ func TestAggregateForSelector(t *testing.T) {
 	}
 	sel := &metav1.LabelSelector{MatchLabels: map[string]string{"app": "nginx"}}
 
-	cpu, mem := aggregateForSelector("ns", sel, pods, metrics)
-	assert.Equal(t, int64(300), cpu) // p1 + p2, not p3 (different ns)
-	assert.Equal(t, int64(3000), mem)
+	got := aggregateMetrics("ns", sel, pods, metrics)
+	assert.Equal(t, int64(300), got.CPU) // p1 + p2, not p3 (different ns)
+	assert.Equal(t, int64(3000), got.Memory)
 }
 
-func TestAggregateForSelector_NilSelector(t *testing.T) {
-	cpu, mem := aggregateForSelector("ns", nil, nil, nil)
-	assert.Equal(t, int64(0), cpu)
-	assert.Equal(t, int64(0), mem)
+func TestAggregateMetrics_NilSelector(t *testing.T) {
+	got := aggregateMetrics("ns", nil, nil, nil)
+	assert.Equal(t, int64(0), got.CPU)
+	assert.Equal(t, int64(0), got.Memory)
 }
 
-func TestAggregateForSelector_NilMetrics(t *testing.T) {
+func TestAggregateMetrics_NilMetrics(t *testing.T) {
 	pods := []corev1.Pod{{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: "p1", Namespace: "ns",
@@ -919,9 +919,9 @@ func TestAggregateForSelector_NilMetrics(t *testing.T) {
 		},
 	}}
 	sel := &metav1.LabelSelector{MatchLabels: map[string]string{"app": "nginx"}}
-	cpu, mem := aggregateForSelector("ns", sel, pods, nil)
-	assert.Equal(t, int64(0), cpu)
-	assert.Equal(t, int64(0), mem)
+	got := aggregateMetrics("ns", sel, pods, nil)
+	assert.Equal(t, int64(0), got.CPU)
+	assert.Equal(t, int64(0), got.Memory)
 }
 
 // ── makeContainerInfo ─────────────────────────────────────────────────
@@ -1029,7 +1029,7 @@ func TestLabelsMatch_EmptyValueRequiresPresentKey(t *testing.T) {
 	assert.True(t, labelsMatch(map[string]string{"app": ""}, map[string]string{"app": ""}))
 }
 
-func TestAggregateForSelector_Expressions(t *testing.T) {
+func TestAggregateMetrics_Expressions(t *testing.T) {
 	pods := []corev1.Pod{
 		{ObjectMeta: metav1.ObjectMeta{Name: "selected", Namespace: "ns", Labels: map[string]string{"app": "web", "tier": "frontend"}}},
 		{ObjectMeta: metav1.ObjectMeta{Name: "excluded", Namespace: "ns", Labels: map[string]string{"app": "web", "tier": "backend"}}},
@@ -1045,14 +1045,14 @@ func TestAggregateForSelector_Expressions(t *testing.T) {
 			MatchLabels:      matchLabels,
 			MatchExpressions: []metav1.LabelSelectorRequirement{{Key: "tier", Operator: metav1.LabelSelectorOpIn, Values: []string{"frontend"}}},
 		}
-		cpu, mem := aggregateForSelector("ns", sel, pods, metrics)
-		assert.Equal(t, int64(10), cpu)
-		assert.Equal(t, int64(20), mem)
+		got := aggregateMetrics("ns", sel, pods, metrics)
+		assert.Equal(t, int64(10), got.CPU)
+		assert.Equal(t, int64(20), got.Memory)
 	}
 	invalid := &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{{Key: "tier", Operator: "invalid"}}}
-	cpu, mem := aggregateForSelector("ns", invalid, pods, metrics)
-	assert.Zero(t, cpu)
-	assert.Zero(t, mem)
+	got := aggregateMetrics("ns", invalid, pods, metrics)
+	assert.Zero(t, got.CPU)
+	assert.Zero(t, got.Memory)
 }
 
 func TestBuildNodesAndPoolsPodGrouping(t *testing.T) {

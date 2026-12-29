@@ -129,7 +129,7 @@ func TestAllTemplateActionsPreserveReviewedChange(t *testing.T) {
 			require.NoError(t, err)
 			require.NotContains(t, string(saved), "supersecret")
 			require.NoError(t, s.store.Close())
-			s.store, err = store.Open(s.opts.StateDir)
+			s.store, err = store.OpenRedacted(s.opts.StateDir, nil)
 			require.NoError(t, err)
 			defer func() { _ = s.store.Close() }()
 			current, err = s.store.Get(current.ID)

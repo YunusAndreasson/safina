@@ -50,7 +50,7 @@ func scaleFixture(t *testing.T) (*server, *scaleCluster, []operator.Request) {
 	root := t.TempDir()
 	o := Options{StateDir: filepath.Join(root, "state"), Kubeconfig: filepath.Join(root, "config"), History: history.Options{Directory: filepath.Join(root, "history")}}
 	require.NoError(t, os.WriteFile(o.Kubeconfig, []byte(fmt.Sprintf("apiVersion: v1\nkind: Config\nclusters:\n- name: cluster\n  cluster:\n    server: %s\ncontexts:\n- name: explicit\n  context:\n    cluster: cluster\n    user: unused\n", httpServer.URL)), 0o600))
-	st, err := store.Open(o.StateDir)
+	st, err := store.OpenRedacted(o.StateDir, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
 	journal, err := history.Open(o.History)
@@ -300,7 +300,7 @@ func TestScaleAmbiguityAndRestartNeverReplay(t *testing.T) {
 				require.Equal(t, "unknown", op.State)
 			}
 			require.NoError(t, s.store.Close())
-			s.store, err = store.Open(s.opts.StateDir)
+			s.store, err = store.OpenRedacted(s.opts.StateDir, nil)
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = s.store.Close() })
 			c.deployment.Status = appsv1.DeploymentStatus{ObservedGeneration: 5, Replicas: 3, UpdatedReplicas: 3, AvailableReplicas: 3}
@@ -327,7 +327,7 @@ func TestScaleIntentRecoveryIsReadOnly(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, fresh)
 	require.NoError(t, s.store.Close())
-	s.store, err = store.Open(s.opts.StateDir)
+	s.store, err = store.OpenRedacted(s.opts.StateDir, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.store.Close() })
 	s.reconcile(t.Context())

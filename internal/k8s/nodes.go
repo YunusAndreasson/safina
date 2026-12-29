@@ -91,8 +91,6 @@ func DefaultDrainOptions() DrainOptions {
 // (or when an error short-circuits the loop).
 type DrainEvent struct {
 	Phase          string // "cordoning" | "evicting" | "waiting" | "done"
-	PodsTotal      int
-	PodsEvicted    int
 	PodsRemaining  int
 	RemainingPods  []string // human-readable "ns/name" for the modal hint
 	Msg            string
@@ -163,7 +161,7 @@ func DrainNode(ctx context.Context, cs kubernetes.Interface, nodeName string, op
 		for name := range remaining {
 			names = append(names, name.String())
 		}
-		emit(DrainEvent{Phase: phase, PodsTotal: len(pods), PodsEvicted: len(pods) - len(remaining), PodsRemaining: len(remaining), RemainingPods: names})
+		emit(DrainEvent{Phase: phase, PodsRemaining: len(remaining), RemainingPods: names})
 	}
 	publish("evicting")
 	helper.OnPodDeletionOrEvictionFinished = func(p *corev1.Pod, _ bool, err error) {
@@ -187,7 +185,7 @@ func DrainNode(ctx context.Context, cs kubernetes.Interface, nodeName string, op
 		// An eviction can return NotFound before kubectl's completion callback.
 		clear(remaining)
 	}
-	emit(DrainEvent{Phase: "done", Done: true, Err: err, Msg: message, PodsTotal: len(pods), PodsEvicted: len(pods) - len(remaining), PodsRemaining: len(remaining)})
+	emit(DrainEvent{Phase: "done", Done: true, Err: err, Msg: message, PodsRemaining: len(remaining)})
 	return err
 }
 

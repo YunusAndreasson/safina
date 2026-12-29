@@ -19,13 +19,15 @@ func TestReplicaNamesKeepDistinctSuffixes(t *testing.T) {
 	require.Equal(t, 12, ansi.StringWidth(first))
 }
 
-func TestStatusRowStaysOnOneLineWithLongFilter(t *testing.T) {
+func TestFilterRowStaysOnOneLineWithLongFilter(t *testing.T) {
 	th := theme.Default()
 	f := NewFilter(th)
 	f.input.SetValue(strings.Repeat("filter", 20))
 	f.Close()
-	row := RenderModalStatusBar(th, 50, f, []Indicator{{Text: "123/500 matches"}, {Text: "scroll paused"}, {Text: "UTC"}})
-	require.LessOrEqual(t, lipgloss.Width(row), 48)
+	filter, shown := FilterRow(th, f)
+	require.True(t, shown)
+	row := PageBody(th, 50, 1, []string{filter}, false)
+	require.Equal(t, 50, lipgloss.Width(row))
 	require.Equal(t, 1, lipgloss.Height(row))
 }
 

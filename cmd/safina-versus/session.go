@@ -101,7 +101,6 @@ type Session struct {
 	wait     *waiter
 	lastOut  time.Time
 	outBytes int64
-	readErr  error
 	exited   chan struct{}
 	quiet    time.Duration
 	// Marker identifies detached processes the tool started (see Owned).
@@ -147,9 +146,6 @@ func (s *Session) read() {
 			}
 		}
 		if err != nil {
-			s.mu.Lock()
-			s.readErr = err
-			s.mu.Unlock()
 			return
 		}
 	}

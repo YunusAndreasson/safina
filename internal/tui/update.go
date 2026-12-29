@@ -182,7 +182,6 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case tea.WindowSizeMsg:
-		m.tabHitboxes = nil
 		m.connected.Hide()
 		m.ctx.Width = msg.Width
 		m.ctx.Height = msg.Height
@@ -883,22 +882,6 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if localX >= 0 && localX < m.connected.PanelWidth-2 && localY >= 0 && localY < m.connected.PanelHeight-2 {
 				if ref, ok := m.connected.Hit(localY); ok {
 					return m.openConnected(ref)
-				}
-			}
-		}
-		// Left-click on the workspace tab strip switches to that tab. The
-		// stripe lives at (m.tabStripOriginX, m.tabStripOriginY); hit-test
-		// translates the click column back into a WorkspaceTab. We
-		// synthesize the matching keypress and re-dispatch so the load
-		// orchestration (Reset / SetSize / Stream) stays in one place
-		// instead of being duplicated for the mouse path.
-		if msg.Button == tea.MouseLeft && msg.Y == m.tabStripOriginY {
-			localX := msg.X - m.tabStripOriginX
-			if localX >= 0 {
-				for _, hit := range m.tabHitboxes {
-					if localX >= hit.X0 && localX < hit.X1 {
-						return m.activateWorkspaceTab(hit.Tab)
-					}
 				}
 			}
 		}
@@ -1733,7 +1716,6 @@ func (m *Model) openBrowser() (tea.Model, tea.Cmd) {
 func (m *Model) handleBrowser(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case key.Matches(msg, m.ctx.Keys.Back):
-		m.browser.Close()
 		m.state = m.navigationReturnState
 		return m, nil
 	case msg.String() == "up":
@@ -1772,7 +1754,6 @@ func (m *Model) handleBrowser(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			destination = append(destination, sections.NodeRef{Kind: k8s.KindAllNamespacesFold, Name: "All", Display: "All"})
 		}
 		destination = append(destination, folder)
-		m.browser.Close()
 		m.leaveNavigationForDestination()
 		return m, m.tree.NavigateTo(destination)
 	}

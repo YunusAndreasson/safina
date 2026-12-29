@@ -26,7 +26,7 @@ func TestLogsPreserveStreamAcrossReadBoundaries(t *testing.T) {
 		}
 		require.Equal(t, strings.Split(payload, "\n"), l.Lines())
 		require.Equal(t, payload, l.YankPayload())
-		l.Reset("another", "default")
+		l.Reset("default")
 		l.Append("fresh\n")
 		l.Append("stream\n")
 		require.Equal(t, "fresh\nstream\n", l.YankPayload())
@@ -96,7 +96,7 @@ func TestLogsIncrementalRenderMatchesFullRender(t *testing.T) {
 					got := strings.Join(logs.rendered, "\n")
 					logs.refreshContent()
 					require.Equal(t, got, strings.Join(logs.rendered, "\n"))
-					logs.Reset("other", "default")
+					logs.Reset("default")
 					logs.Append("2026-11-10T12:00:00Z INFO new stream")
 					got = strings.Join(logs.rendered, "\n")
 					logs.refreshContent()

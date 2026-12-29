@@ -1086,8 +1086,7 @@ func (t *Tree) showWaterline() bool {
 }
 
 // Content renders the rows (and the filter input while it is open) into
-// innerW × h cells with no frame, for a resource page's children tab where
-// the tab strip already names the list.
+// innerW × h cells with no frame.
 func (t *Tree) Content(c *tuictx.Ctx, innerW, h int) string {
 	t.preparedRows()
 	// Resource-type lists have no table header.

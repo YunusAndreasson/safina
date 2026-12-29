@@ -248,9 +248,9 @@ func (m *Model) renderBase(w, h int) string {
 	top := m.topbarInput()
 	if m.fullHeader() {
 		// Under the full header the page sits in a frame. The location is
-		// its title, on its own line above it; a resource page's tabs are
-		// the frame's top edge and the footer is its bottom edge, so the
-		// page reads as one pane under the masthead.
+		// its title, on its own line above it, and the footer is the
+		// frame's bottom edge, so the page reads as one pane under the
+		// masthead.
 		t := m.ctx.Theme
 		top.Brandless = true
 		top.Health = components.ClusterHealth{}
@@ -263,29 +263,13 @@ func (m *Model) renderBase(w, h int) string {
 			parts = append(parts, inset+m.renderBanner(w-2*len(inset))+inset)
 			used++
 		}
-		// The page's first row is its tab rule on a resource page; it
-		// becomes the frame's top edge. Elsewhere the edge is a plain rule.
-		edgeIsRule := m.pageHasTabRule()
-		pageH := max(8, h-used) // the top edge and the page under it
-		m.frameTopInset = 0
-		if !edgeIsRule {
-			m.frameTopInset = 1
-			pageH--
-		}
-		page := m.renderPage(w-2, pageH)
-		var edge string
-		if edgeIsRule {
-			var rule string
-			rule, page, _ = strings.Cut(page, "\n")
-			edge = lipgloss.NewStyle().Foreground(t.P.Dim).Render("╭─") + ansi.Cut(rule, 1, w-3) + lipgloss.NewStyle().Foreground(t.P.Dim).Render("─╮")
-		} else {
-			edge = components.FrameEdge(t, "", w, true)
-		}
+		used++ // the frame's top edge
+		page := m.renderPage(w-2, max(7, h-used))
 		if m.modalOpen() {
 			page = m.overlayModal(page, w-2, 1+strings.Count(page, "\n"))
 		}
 		return textw.JoinVertical(lipgloss.Left, append(parts,
-			edge,
+			components.FrameEdge(t, "", w, true),
 			components.FrameSides(t, page),
 			components.FrameEdge(t, m.renderFooter(), w, false))...)
 	}
@@ -314,14 +298,12 @@ func (m *Model) renderBase(w, h int) string {
 // border; the page owns every key.
 func (m *Model) renderPage(w, h int) string {
 	m.connected.Hide()
-	m.tabHitboxes = nil
 	m.tree.Focused = true
-	m.inspector.HeaderOutside = true
 	// Body origin (top-left of the page) for the mouse router: below the
 	// topbar and the error banner, if one is up.
 	m.bodyOriginX, m.bodyOriginY = 0, 1
 	if m.fullHeader() {
-		m.bodyOriginX, m.bodyOriginY = 1, 1+components.HeaderRows+m.frameTopInset
+		m.bodyOriginX, m.bodyOriginY = 1, 2+components.HeaderRows // the location row and the frame's top edge
 	}
 	if m.hasBanner() {
 		m.bodyOriginY++
@@ -347,12 +329,6 @@ func (m *Model) renderPage(w, h int) string {
 	}
 }
 
-// pageHasTabRule reports whether the page renderPage draws opens with its
-// tab rule: a resource page, not a tool page or the Harbour.
-func (m *Model) pageHasTabRule() bool {
-	return false // pages are lists; their views open as modals
-}
-
 // renderHarbour is the cluster picker: the sail, the name and the tagline
 // above the list of clusters.
 func (m *Model) renderHarbour(w, h int) string {
@@ -365,16 +341,12 @@ func (m *Model) renderHarbour(w, h int) string {
 	return sections.Harbour(m.ctx.Theme, w, h, list)
 }
 
-// tabState is the open tab's own state for the right end of its rule:
-// the stream, the count, the window. Empty when the tab has none.
+// tabState is a view's own state for the right end of the modal's top edge:
+// the stream, the count, the window. Empty when the view has none.
 func (m *Model) tabState(tab sections.WorkspaceTab) string {
 	var ind []components.Indicator
 	//exhaustive:ignore
 	switch tab {
-	case sections.WSTabChildren:
-		if n := m.tree.RowCount(); n > 0 && !m.tree.Loading {
-			ind = []components.Indicator{{Text: fmt.Sprintf("%d %s", n, strings.ToLower(tab.Title(m.tree.Focus().Kind)))}}
-		}
 	case sections.WSTabLogs:
 		ind = m.logs.Indicators(m.ctx)
 	case sections.WSTabEvents:
@@ -450,8 +422,6 @@ func (m *Model) renderTabBody(tab sections.WorkspaceTab, w, h int) string {
 	t := m.ctx.Theme
 	//exhaustive:ignore
 	switch tab {
-	case sections.WSTabChildren:
-		return m.tree.Content(m.ctx, w, h)
 	case sections.WSTabMetrics:
 		return m.metrics.Body(t, w, h, time.Now())
 	case sections.WSTabLogs:

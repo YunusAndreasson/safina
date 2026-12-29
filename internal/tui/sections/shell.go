@@ -50,7 +50,6 @@ type Shell struct {
 	// target identifiers
 	pod         string
 	namespace   string
-	container   string // explicit container (Container row); "" lets kubelet pick
 	contextName string
 
 	// session state
@@ -62,7 +61,6 @@ type Shell struct {
 	// debug fall-back state
 	debugTarget string // container name to share PID namespace with on debug
 
-	theme  *theme.Theme
 	modalW int
 	modalH int
 
@@ -71,10 +69,8 @@ type Shell struct {
 	gridRows int
 }
 
-// NewShell constructs the section. ctx is captured for theme.
-func NewShell(c *tuictx.Ctx) Shell {
-	return Shell{theme: c.Theme}
-}
+// NewShell constructs the section. Reset gives it a target.
+func NewShell() Shell { return Shell{} }
 
 // Reset prepares the section for a new target. Called every time the user
 // presses S. contextName is the kubeconfig context — only needed at session
@@ -88,7 +84,6 @@ func (s *Shell) Reset(contextName, namespace, pod, container string) {
 	s.contextName = contextName
 	s.namespace = namespace
 	s.pod = pod
-	s.container = container
 	s.debugTarget = container
 	s.session = nil
 	s.err = nil
@@ -111,9 +106,6 @@ func (s *Shell) Reset(contextName, namespace, pod, container string) {
 		s.phase = phaseError
 	}
 }
-
-// Pod returns the current pod target, used by the root for breadcrumbs.
-func (s *Shell) Pod() string { return s.pod }
 
 // Paste writes clipboard content to the remote terminal without treating
 // pasted letters as Safina shortcuts.

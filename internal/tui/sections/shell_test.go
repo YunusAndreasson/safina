@@ -13,7 +13,7 @@ import (
 
 func TestShellFrameCursorAndCleanup(t *testing.T) {
 	ctx := tuictx.New(theme.Default(), keys.Default(), nil, nil)
-	s := NewShell(ctx)
+	s := NewShell()
 	t.Cleanup(s.Close)
 	s.SetSize(100, 30)
 	s.Reset("test", "ns", "pod", "")

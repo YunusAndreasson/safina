@@ -102,18 +102,3 @@ func TestHot_SetItemsWithErrorClearsLoading(t *testing.T) {
 	require.Error(t, h.err)
 	assert.Contains(t, h.err.Error(), "metrics-server")
 }
-
-func TestHot_PaneTitleIsStableForWorkspaceTab(t *testing.T) {
-	// The workspace tab persists this string — it must be deterministic
-	// across the section's lifetime so tabs don't rename themselves
-	// between renders.
-	h := NewHot()
-	a := h.PaneTitle()
-	h.SetItems([]k8s.PodInfo{{Name: "p"}}, nil)
-	b := h.PaneTitle()
-	h.Reset()
-	c := h.PaneTitle()
-	assert.Equal(t, a, b)
-	assert.Equal(t, b, c)
-	assert.NotEmpty(t, a)
-}

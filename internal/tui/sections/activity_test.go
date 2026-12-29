@@ -18,8 +18,7 @@ import (
 
 func TestActivity_StartsEmpty(t *testing.T) {
 	a := NewActivity()
-	_, _, _, ok := a.Target()
-	assert.False(t, ok, "fresh Activity has no target")
+	assert.Empty(t, a.kind, "fresh Activity has no target")
 	assert.False(t, a.NeedsRefresh(time.Now()))
 }
 
@@ -27,11 +26,9 @@ func TestActivity_SetSelectionSchedulesLoad(t *testing.T) {
 	a := NewActivity()
 	cmd := a.SetSelection(context.Background(), nil, "ctx", "Pod", "p1", "ns")
 	require.NotNil(t, cmd, "first selection should return a load Cmd")
-	k, n, ns, ok := a.Target()
-	assert.True(t, ok)
-	assert.Equal(t, "Pod", k)
-	assert.Equal(t, "p1", n)
-	assert.Equal(t, "ns", ns)
+	assert.Equal(t, "Pod", a.kind)
+	assert.Equal(t, "p1", a.name)
+	assert.Equal(t, "ns", a.namespace)
 }
 
 func TestActivity_SetSelectionSameTargetSkipsLoad(t *testing.T) {
@@ -47,8 +44,7 @@ func TestActivity_SetSelectionEmptyKindClears(t *testing.T) {
 	require.NotEmpty(t, a.kind)
 	cmd := a.SetSelection(context.Background(), nil, "ctx", "", "", "")
 	assert.Nil(t, cmd)
-	_, _, _, ok := a.Target()
-	assert.False(t, ok, "empty selection should clear the tile")
+	assert.Empty(t, a.kind, "empty selection should clear the tile")
 }
 
 func TestActivity_ApplyStaleResultDropped(t *testing.T) {
@@ -137,7 +133,7 @@ func TestEventsAgeAndTypeColumnsAlign(t *testing.T) {
 			{Age: "1h59m", Type: "Warning", Reason: "Started"},
 			{Age: "2d23h", Type: "Normal", Reason: "Started"},
 		} {
-			row := ansi.Strip(s.renderRow(e, 100))
+			row := ansi.Strip(s.renderRowWithCountWidth(e, 100, 5))
 			pos := ansi.StringWidth(strings.SplitN(row, "Started", 2)[0])
 			if column < 0 {
 				column = pos

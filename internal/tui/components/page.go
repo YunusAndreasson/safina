@@ -46,11 +46,11 @@ func PageFrame(t *theme.Theme, title string, w, h int, content string, accent co
 	lines := strings.Split(content, "\n")
 	var b strings.Builder
 	// An untitled section sits directly under a heading that already rules
-	// it off (the tab strip), so it starts with a blank row, not a line.
+	// it off, so it starts with a blank row, not a line.
 	if title == "" {
 		b.WriteString(strings.Repeat(" ", w))
 	} else {
-		// The rule keeps the page's one-cell gutters, like the tab rule.
+		// The rule keeps the page's one-cell gutters.
 		b.WriteString(" " + TitleRule(t, title, w-2, accent) + " ")
 	}
 	b.WriteByte('\n')

@@ -115,10 +115,3 @@ func Writef(source, format string, args ...any) {
 	}
 	l.Error(source, "msg", fmt.Sprintf(format, args...), "origin", "safina")
 }
-
-// Path returns the active error log path, or "" if disabled.
-func Path() string {
-	mu.Lock()
-	defer mu.Unlock()
-	return path
-}

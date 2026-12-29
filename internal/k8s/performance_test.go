@@ -30,7 +30,7 @@ func BenchmarkAggregateForSelector(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for b.Loop() {
-				cpu, _ := aggregateForSelector("ns-0", selector, pods, metrics)
+				cpu := aggregateMetrics("ns-0", selector, pods, metrics).CPU
 				if cpu != int64(count/100*10) {
 					b.Fatal(cpu)
 				}
@@ -69,7 +69,7 @@ func BenchmarkWorkloadPodSnapshot(b *testing.B) {
 				}
 				snapshot := derefPods(pods)
 				for range 10 {
-					cpu, _ := aggregateForSelector("ns-0", selector, snapshot, metrics)
+					cpu := aggregateMetrics("ns-0", selector, snapshot, metrics).CPU
 					if cpu != 1000 {
 						b.Fatal(cpu)
 					}

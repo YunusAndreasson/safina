@@ -83,15 +83,6 @@ func (a *Activity) Clear() {
 	a.lastFetch = time.Time{}
 }
 
-// Target returns the resource the tile is currently tracking, if any.
-// Used by the auto-refresh tick to decide whether to issue a re-fetch.
-func (a *Activity) Target() (kind, name, namespace string, ok bool) {
-	if a.kind == "" {
-		return "", "", "", false
-	}
-	return a.kind, a.name, a.namespace, true
-}
-
 // NeedsRefresh reports whether the tile would benefit from a re-fetch
 // right now — true iff at least activityRefreshInterval has elapsed since
 // the last successful fetch.

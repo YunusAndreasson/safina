@@ -37,10 +37,6 @@ import (
 // (kind, namespace, name) so cursor movement up/down a list of pods
 // stays free of repeated round-trips after the first visit.
 type Inspector struct {
-	// HeaderOutside drops the summary from the body because the resource
-	// page shows it in the topbar; the subtitle stays as the first line.
-	HeaderOutside bool
-
 	// ref is the last selection we computed a snapshot for. Compared on
 	// SetSelection to short-circuit when the cursor hasn't moved.
 	ref         NodeRef
@@ -113,7 +109,7 @@ type inspectorSnapshot struct {
 }
 
 type inspectorSection struct {
-	title string // optional; empty hides the header
+	title string // not drawn; names the section in the tests
 	rows  []inspectorRow
 }
 
@@ -242,25 +238,6 @@ func (i *Inspector) View(c *tuictx.Ctx, w, h int) string {
 	return components.PageFrame(t, title, w, h, body, t.P.FGFade, false)
 }
 
-// summaryLine keeps type, health and replicas together.
-func (i *Inspector) summaryLine(t *theme.Theme, innerW int) string {
-	s := i.snap
-	kind, _, _ := strings.Cut(s.title, " · ")
-	summary := lipgloss.NewStyle().Foreground(t.ResourceKindColor(kind)).Bold(true).Render(kind)
-	if s.statusText != "" {
-		summary += t.DimTxt.Render(" · ") + statusLine(t, s.statusText, s.statusKind, max(innerW, textw.Width(s.statusText)))
-	}
-	var replicas strings.Builder
-	for _, section := range s.sections {
-		for _, row := range section.rows {
-			if row.label == "replicas" {
-				replicas.WriteString(t.DimTxt.Render(" · ") + t.NameDim.Render(row.value))
-			}
-		}
-	}
-	return summary + replicas.String()
-}
-
 // Status is the resource page's identity for the topbar, read on from the
 // leaf crumb: what the thing is and how it is doing (kind · state ·
 // replicas), and its narrow form (kind · state). A spinner joins while the
@@ -300,10 +277,6 @@ func (i *Inspector) renderBody(c *tuictx.Ctx, innerW, innerH int) string {
 	s := i.snap
 
 	var parts []string
-	if !i.HeaderOutside {
-		// Keep type and health together; wrap long states instead of hiding them.
-		parts = strings.Split(ansi.Wrap(i.summaryLine(t, innerW), max(1, innerW), ""), "\n")
-	}
 	if s.subtitle != "" {
 		parts = append(parts, t.DimTxt.Render(truncate(s.subtitle, innerW)))
 	}
@@ -533,7 +506,7 @@ func attachPodLive(s *inspectorSnapshot, tr *Tree, p k8s.PodInfo, _ *inspectorDe
 
 // attachAppLive populates the LIVE USAGE block for an App selection. The
 // row's CPU/Memory are a sum across the workload's selector-matching
-// pods (see aggregateForSelector); during a rolling update both old
+// pods (see k8s.aggregateMetrics); during a rolling update both old
 // and new pods may be alive simultaneously and the sum briefly climbs
 // then settles — that is correct behaviour, not double-counting. The
 // configured per-pod request/limit (when the detail fetch returned)

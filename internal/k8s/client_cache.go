@@ -80,8 +80,8 @@ func (c *Client) scopedNamespaceRow(ctx context.Context, ns string, cfgUser, cfg
 	return u, s, nil
 }
 
-// ListAppsInNamespaces is the cache-aware variant of the package-level
-// function. Each kind with a synced cache is read from memory; the rest go
+// ListAppsInNamespaces lists every workload across the given namespaces, with
+// its HPA badge. Each kind with a synced cache is read from memory; the rest go
 // direct, and a kind this account can't list (or the server doesn't serve)
 // stops being asked for on every tick. Pod metrics always hit the network.
 func (c *Client) ListAppsInNamespaces(ctx context.Context, namespaces []string) ([]AppInfo, error) {

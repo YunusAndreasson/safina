@@ -13,8 +13,8 @@ type Player = typeof import("./cast");
 let player: Promise<Player> | undefined;
 export const loadPlayer = (): Promise<Player> => (player ??= import("./cast"));
 
-export const phone = matchMedia("(width <= 640px)");
-export const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+const phone = matchMedia("(width <= 640px)");
+const reduce = matchMedia("(prefers-reduced-motion: reduce)");
 const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
 
 /** The cell box the visible still shows: the phone crop, the wide strip, or
@@ -68,14 +68,14 @@ export function warmWhenNear(el: Element, urls: () => string[], then?: () => Pro
 }
 
 /** True while at least a third of `el` is on screen. */
-export function watchInView(el: Element): () => boolean {
+function watchInView(el: Element): () => boolean {
   let on = false;
   new IntersectionObserver(([e]) => (on = (e?.intersectionRatio ?? 0) >= 0.35), { threshold: [0, 0.35, 0.6] }).observe(el);
   return () => on;
 }
 
 /** A key meant for the page, not for a field or a shortcut. */
-export function pageKey(e: KeyboardEvent): boolean {
+function pageKey(e: KeyboardEvent): boolean {
   if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || e.repeat) return false;
   const t = e.target instanceof Element ? e.target : null;
   return !t?.closest("input, textarea, select, [contenteditable]");

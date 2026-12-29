@@ -265,7 +265,7 @@ func (m *Metrics) Body(t *theme.Theme, w, h int, now time.Time) string {
 		return m.cache
 	}
 	start, end := m.Range(now)
-	// The window, clock and live/frozen state sit on the tab rule
+	// The window, clock and live/frozen state sit on the modal's top edge
 	// (Indicators) and the keys in the footer (Hints): every row here is
 	// the reading itself.
 	lines := []string{}

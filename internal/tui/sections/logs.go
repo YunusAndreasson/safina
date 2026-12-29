@@ -28,7 +28,6 @@ import (
 // uppercase → case-sensitive, ripgrep convention). Substring match. Matched
 // substrings are highlighted in yellow inline.
 type Logs struct {
-	pod         string
 	container   string
 	previous    bool
 	streamEnded bool
@@ -88,8 +87,7 @@ func NewLogs(c *tuictx.Ctx) Logs {
 
 // Reset clears the log buffer and prepares the modal for a new pod stream.
 // Called every time the user presses Enter on a pod.
-func (l *Logs) Reset(pod, namespace string) {
-	l.pod = pod
+func (l *Logs) Reset(namespace string) {
 	l.container = ""
 	l.previous = false
 	l.streamEnded = false
@@ -115,7 +113,6 @@ func (l *Logs) Reset(pod, namespace string) {
 // EndStream leaves the output readable while reporting that no more is arriving.
 func (l *Logs) EndStream(err error) { l.streamEnded = true; l.streamErr = err }
 
-func (l *Logs) Pod() string     { return l.pod }
 func (l *Logs) Lines() []string { return l.lines }
 
 // FilterActive lets the root tell whether `y` should yank the visible buffer
@@ -155,7 +152,7 @@ func (l *Logs) SetSize(termW, termH int) {
 // page's tab body of inner dimensions (innerW, innerH). The page owns the
 // header and tabs; inside the body the section reserves 2 rows for status
 // + keys. modalW/modalH are back-computed so the existing PanelContentWidth
-// and ModalChrome math still resolves to (innerW, innerH-2) for the viewport.
+// and chrome math still resolves to (innerW, innerH-2) for the viewport.
 func (l *Logs) SetPaneSize(innerW, innerH int) {
 	if innerW < 14 {
 		innerW = 14
@@ -170,7 +167,7 @@ func (l *Logs) SetPaneSize(innerW, innerH int) {
 
 // Body returns the section's content for a resource page's tab: the
 // viewport, under the filter row while a filter is in use. Its state goes
-// on the tab rule (Indicators) and its keys in the footer (Hints).
+// on the modal's top edge (Indicators) and its keys in the footer (Hints).
 func (l *Logs) Body(c *tuictx.Ctx) string {
 	if row, ok := components.FilterRow(c.Theme, l.filter); ok {
 		return textw.JoinVertical(lipgloss.Left, row, l.viewportBlock(c))
@@ -191,8 +188,6 @@ func (l *Logs) SetTarget(container string, previous bool) {
 	l.container = container
 	l.previous = previous
 }
-
-func (l *Logs) PaneTitle() string { return l.pod }
 
 func (l *Logs) recomputeViewportSize() {
 	inner := components.PanelContentWidth(l.modalW)
@@ -596,7 +591,7 @@ func (l *Logs) viewportBlock(c *tuictx.Ctx) string {
 // renderStatusRow shows query (or hint), match count, follow state, and
 // scroll percentage on a single line. Width-aware: left chunk and right
 // chunk justify to the panel inner width.
-// Indicators is the stream's state for the right end of the tab rule.
+// Indicators is the stream's state for the right end of the modal's top edge.
 func (l *Logs) Indicators(c *tuictx.Ctx) []components.Indicator {
 	t := c.Theme
 	indicators := make([]components.Indicator, 0, 7)

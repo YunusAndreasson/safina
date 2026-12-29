@@ -32,23 +32,11 @@ type Hot struct {
 	// flash on and immediately off, which is worse than no indicator.
 	gate components.LoadGate
 	err  error
-
-	// modalW/modalH cache the last viewport size SetSize was handed so
-	// View can render at the same dimensions without the caller having
-	// to thread them through twice.
-	modalW int
-	modalH int
 }
 
 // NewHot constructs an empty Hot modal. Caller follows up with Reset()
 // + LoadHot(...) when the user opens it.
 func NewHot() Hot { return Hot{} }
-
-// SetSize stashes the modal viewport dimensions for the next View().
-func (s *Hot) SetSize(w, h int) {
-	s.modalW = w
-	s.modalH = h
-}
 
 // Reset prepares the modal for a fresh open. The caller follows with a
 // LoadHot command + SetItems on the result.
@@ -109,9 +97,6 @@ func (s *Hot) Body(c *tuictx.Ctx, w, h int) string {
 	}
 	return s.renderTable(th, w, h)
 }
-
-// PaneTitle returns the workspace tab title.
-func (s *Hot) PaneTitle() string { return "hot pods · top by CPU" }
 
 func (s *Hot) renderTable(th *theme.Theme, w, rowsAvail int) string {
 	tableW := w - components.EdgeTotal()

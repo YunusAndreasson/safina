@@ -6,7 +6,6 @@ import (
 	"image/color"
 	"strconv"
 	"strings"
-	"time"
 
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/viewport"
@@ -85,14 +84,13 @@ type Chat struct {
 }
 
 // chatTurn is one rendered exchange. Role is "user" or "assistant" (or
-// "system" for in-line install/auth cards). ContextCrumbs is a snapshot of
+// "system" for in-line install/auth cards). crumbs is a snapshot of
 // what was sent with this turn — so old turns keep their original framing
 // even after the user navigates elsewhere.
 type chatTurn struct {
 	role      string
 	text      string
 	crumbs    []ContextCrumb
-	ts        time.Time
 	pending   bool // true while streaming into this turn
 	truncated bool
 }
@@ -262,9 +260,7 @@ func (c *Chat) ResetSession() {
 // SubmitMsg is emitted by the chat when the user submits a prompt; the root
 // turns it into a streaming subprocess.
 type SubmitMsg struct {
-	Prompt        string
-	ContextBlock  string
-	ContextCrumbs []ContextCrumb
+	Prompt string
 }
 
 // Every event carries its source channel so late events from cancelled
@@ -440,13 +436,11 @@ func (c *Chat) Update(msg tea.Msg, ctx *tuictx.Ctx) (cmd tea.Cmd, submit *Submit
 			role:   "user",
 			text:   draft,
 			crumbs: append([]ContextCrumb(nil), c.crumbs...),
-			ts:     time.Now(),
 		})
 		// Placeholder assistant turn — IngestToken will fill it.
 		c.turns = append(c.turns, chatTurn{
 			role:    "assistant",
 			pending: true,
-			ts:      time.Now(),
 		})
 		c.streaming = true
 		c.trimScrollback()
@@ -665,18 +659,6 @@ func (c *Chat) ensureMD() error {
 	return nil
 }
 
-// View renders the entire panel — kept for callers that want a self-framed
-// chat block. The workspace tab path uses Body() instead so the workspace's
-// own panel border isn't doubled.
-func (c *Chat) View(ctx *tuictx.Ctx, w, h int) string {
-	if c.w != w || c.h != h {
-		c.SetSize(w, h)
-	}
-	t := ctx.Theme
-	body := c.renderInner(t)
-	return components.PanelWithAccent(t, "Chat", w, h, body, c.Focused, t.P.Cyan, t.P.Cyan)
-}
-
 // Body returns the unframed chat content (viewport + chips + input) sized
 // for the chat page. The page frame owns the title rule, so we hand back
 // just the inner stack.
@@ -688,9 +670,6 @@ func (c *Chat) Body(ctx *tuictx.Ctx, w, h int) string {
 	}
 	return c.renderInner(ctx.Theme)
 }
-
-// PaneTitle returns the workspace tab title for the chat panel.
-func (c *Chat) PaneTitle() string { return "chat" }
 
 func (c *Chat) renderInner(t *theme.Theme) string {
 	parts := []string{c.viewportBlock(t)}

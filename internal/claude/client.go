@@ -97,15 +97,6 @@ func NewService() *Service {
 // The TUI uses this to swap in an "install / sign in" card when false.
 func (s *Service) Available() bool { return s.bin != "" }
 
-// SessionID returns the current conversation id (empty until the first turn
-// completes). Persisted across turns so the user's chat history stays
-// coherent without us having to feed it back in manually.
-func (s *Service) SessionID() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.sessionID
-}
-
 // ResetSession drops the conversation id so the next Send starts fresh.
 // Wired to the user's Ctrl+N (new session) keybinding.
 func (s *Service) ResetSession() {

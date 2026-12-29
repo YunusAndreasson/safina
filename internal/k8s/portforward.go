@@ -63,7 +63,6 @@ type PortForwardSnapshot struct {
 	Namespace   string
 	TargetKind  string
 	TargetName  string
-	ResolvedPod string
 	LocalPort   int
 	RemotePort  int
 	StartedAt   time.Time
@@ -344,7 +343,6 @@ func (fm *ForwardManager) List() []PortForwardSnapshot {
 			Namespace:   pf.Namespace,
 			TargetKind:  pf.TargetKind,
 			TargetName:  pf.TargetName,
-			ResolvedPod: pf.ResolvedPod,
 			LocalPort:   pf.LocalPort,
 			RemotePort:  pf.RemotePort,
 			StartedAt:   pf.StartedAt,

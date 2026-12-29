@@ -36,10 +36,6 @@ type (
 	}
 )
 
-func (m *Model) trackOperation(target sections.WorkloadTarget, action string) tea.Cmd {
-	return m.trackRecordedOperation(target, action, nil, "")
-}
-
 func (m *Model) trackRecordedOperation(target sections.WorkloadTarget, action string, journal *history.Operation, generation string) tea.Cmd {
 	if m.operations == nil {
 		m.operations = make(map[string]operation)

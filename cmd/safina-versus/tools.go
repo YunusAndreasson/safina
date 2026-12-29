@@ -16,7 +16,6 @@ type Env struct {
 	Kubeconfig string
 	Context    string
 	Home       string
-	Namespace  string
 }
 
 type Tool struct {

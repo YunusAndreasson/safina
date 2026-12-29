@@ -129,12 +129,6 @@ func (s *ClusterSwitcher) recomputeMatches() {
 	}
 }
 
-// View renders the centered overlay sized to the terminal. The backdrop is
-// the standard modal dot pattern, dimming the main view behind it.
-func (s *ClusterSwitcher) View(c *tuictx.Ctx, termW, termH int, activeContext string) string {
-	return lipgloss.Place(termW, termH, lipgloss.Center, lipgloss.Center, s.Card(c, termW, termH, activeContext), components.ModalBackdrop(c.Theme)...)
-}
-
 // Card renders only the dialog; the application owns its layered backdrop.
 func (s *ClusterSwitcher) Card(c *tuictx.Ctx, termW, termH int, activeContext string) string {
 	t := c.Theme

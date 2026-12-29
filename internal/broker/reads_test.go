@@ -56,7 +56,7 @@ func TestScopedEvidenceAndHistoryBounds(t *testing.T) {
 	require.LessOrEqual(t, len(brief), 16<<10)
 	require.Contains(t, brief, "failed")
 	require.NoError(t, s.store.Close())
-	s.store, err = store.Open(s.opts.StateDir)
+	s.store, err = store.OpenRedacted(s.opts.StateDir, nil)
 	require.NoError(t, err)
 	defer func() { _ = s.store.Close() }()
 	restored, err := s.evidence(api.EvidenceRequest{Investigation: id, Evidence: e.Evidence.ID})

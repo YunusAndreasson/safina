@@ -1,0 +1,8 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  // Run by hand and by the skills in .claude; scripts/ship.mjs and cf read the wrangler config.
+  "entry": ["scripts/*.mjs", "wrangler.config.ts"],
+  // The fonts are cut from node_modules by hand (README, "Fonts").
+  "ignoreDependencies": ["@fontsource-variable/*"],
+  "ignoreBinaries": ["chromium"]
+}

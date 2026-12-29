@@ -105,10 +105,6 @@ func (s *Events) SetItems(items []k8s.EventInfo, err error) {
 	s.refreshContent()
 }
 
-func (s *Events) Title() string {
-	return fmt.Sprintf("events · %s · %s", strings.ToLower(s.kind), s.name)
-}
-
 func (s *Events) SetSize(termW, termH int) {
 	s.modalW, s.modalH = components.ModalFitSize(termW, termH)
 	s.recomputeViewportSize()
@@ -116,7 +112,7 @@ func (s *Events) SetSize(termW, termH int) {
 
 // SetPaneSize sizes the section for inline rendering as a resource page's
 // tab body (innerW × innerH). The page owns the header and tabs;
-// modalW/H are back-computed so existing chrome math (ModalChrome = 4)
+// modalW/H are back-computed so the existing chrome math
 // resolves the viewport to (innerW, innerH-2). See logs.SetPaneSize.
 func (s *Events) SetPaneSize(innerW, innerH int) {
 	if innerW < 14 {
@@ -208,10 +204,6 @@ func (s *Events) refreshContent() {
 		b.WriteString(s.renderRowWithCountWidth(s.items[idx], inner, countW))
 	}
 	s.vp.SetContent(b.String())
-}
-
-func (s *Events) renderRow(e k8s.EventInfo, w int) string {
-	return s.renderRowWithCountWidth(e, w, max(5, textw.StringWidth(fmt.Sprintf(" ×%d", e.Count))))
 }
 
 func (s *Events) renderRowWithCountWidth(e k8s.EventInfo, w, countW int) string {
@@ -329,7 +321,7 @@ func (s *Events) viewportBlock(c *tuictx.Ctx) string {
 	return components.CenteredViewportBlock(c.Theme, c.SpinnerView, s.vp, st)
 }
 
-// Indicators is the events' count for the right end of the tab rule.
+// Indicators is the events' count for the right end of the modal's top edge.
 func (s *Events) Indicators() []components.Indicator {
 	indicators := make([]components.Indicator, 0, 1)
 	if s.filter.Value() != "" {

@@ -19,10 +19,9 @@ func killGroup(pid int) error { return syscall.Kill(-pid, syscall.SIGKILL) }
 
 // ProcStat is the CPU time and memory of a process and all its descendants.
 type ProcStat struct {
-	CPU   time.Duration // user + system
-	RSS   int64         // bytes, current
-	HWM   int64         // bytes, sum of each process's peak resident set
-	Procs int
+	CPU time.Duration // user + system
+	RSS int64         // bytes, current
+	HWM int64         // bytes, sum of each process's peak resident set
 }
 
 func readStat(pid int) (ppid int, cpu time.Duration, ok bool) {
@@ -128,7 +127,6 @@ func TreeStat(root int, marker string) ProcStat {
 		out.CPU += cpus[pid]
 		out.RSS += rss
 		out.HWM += hwm
-		out.Procs++
 	}
 	return out
 }

@@ -65,7 +65,7 @@ func TestClientCache_TreeReadsMatchDirectPath(t *testing.T) {
 	directUser, directSys, err := c.ListAndClassifyNamespaces(ctx, nil, nil)
 	require.NoError(t, err)
 	directPods, err := c.ListPodsForApp(ctx, AppRef{
-		Kind: AppKindDeployment, Namespace: "payments", Name: "api", UID: deployUID,
+		Kind: AppKindDeployment, Namespace: "payments", UID: deployUID,
 	})
 	require.NoError(t, err)
 	require.Len(t, directApps, 1)
@@ -105,7 +105,7 @@ func TestClientCache_TreeReadsMatchDirectPath(t *testing.T) {
 	assert.Equal(t, directSys, cachedSys)
 
 	cachedPods, err := c.ListPodsForApp(ctx, AppRef{
-		Kind: AppKindDeployment, Namespace: "payments", Name: "api", UID: deployUID,
+		Kind: AppKindDeployment, Namespace: "payments", UID: deployUID,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, directPods, cachedPods, "owner-walk pods must match direct path")

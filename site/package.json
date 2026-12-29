@@ -12,7 +12,8 @@
     "demo:stop": "scripts/demo-cluster.sh stop",
     "capture": "scripts/capture.sh",
     "lint": "astro sync && eslint . --max-warnings 0",
-    "verify": "pnpm lint && pnpm build",
+    "deadcode": "knip",
+    "verify": "pnpm lint && pnpm deadcode && pnpm build",
     "ship": "node scripts/ship.mjs",
     "ship:dry": "node scripts/ship.mjs --dry-run",
     "ship:token": "scripts/deploy-token.sh"
@@ -38,6 +39,7 @@
     "eslint-plugin-astro": "3.2.3",
     "eslint-plugin-jsx-a11y-x": "0.2.1",
     "globals": "17.15.1",
+    "knip": "6.58.0",
     "typescript": "^6.0.3",
     "typescript-eslint": "8.77.0",
     "wrangler": "4.177.0"
